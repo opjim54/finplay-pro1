@@ -15,13 +15,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 enum class ArmoryItemCategory {
+    VOICE_PACK,
     BOARD_SKIN,
     AVATAR,
     SKILL,
     WAR_CHARACTER,
     WAR_WEAPON_SKIN,
     EMOTE,
-    CONSUMABLE_CARD
+    CONSUMABLE_CARD,
+    CAR_BODY,
+    CAR_GUN,
+    CAR_LAUNCHER
 }
 
 data class BoardSkinPalette(
@@ -45,7 +49,9 @@ data class ArmoryItem(
     val iconGlyph: String,
     val previewAccentHex: Long,
     val isConsumable: Boolean = false,
-    val validityDays: Int? = null // null means permanent, e.g. 7 or 30 days
+    val validityDays: Int? = null, // null means permanent, e.g. 7 or 30 days
+    val voiceDurationSeconds: Int = 0,
+    val voiceShortLabel: String = ""
 )
 
 @Serializable
@@ -188,6 +194,41 @@ object PlayArmoryCatalog {
     const val SKIN_LUDO_AMETHYST = "skin_ludo_amethyst"
     const val SKIN_CHESS_CYBERPUNK = "skin_chess_cyberpunk"
 
+    // Apex Fury 3D Car Racing Equipment & Garage Keys
+    const val CAR_HP_KEY = "car_hp_percent"
+    const val EQUIPPED_CAR_BODY_SLOT_KEY = "car_body_slot"
+    const val EQUIPPED_CAR_GUN_SLOT_KEY = "car_gun_slot"
+    const val EQUIPPED_CAR_LAUNCHER_SLOT_KEY = "car_launcher_slot"
+
+    const val CAR_BODY_INTERCEPTOR = "car_body_interceptor"
+    const val CAR_BODY_APEX_GT = "car_body_apex_gt"
+    const val CAR_BODY_TITAN_ARMOR = "car_body_titan_armor"
+    val CAR_BODY_IDS: List<String> = listOf(CAR_BODY_INTERCEPTOR, CAR_BODY_APEX_GT, CAR_BODY_TITAN_ARMOR)
+
+    const val CAR_GUN_NONE = "car_gun_none"
+    const val CAR_GUN_VULCAN = "car_gun_vulcan"
+    const val CAR_GUN_PLASMA = "car_gun_plasma"
+    val CAR_GUN_IDS: List<String> = listOf(CAR_GUN_VULCAN, CAR_GUN_PLASMA)
+
+    const val CAR_LAUNCHER_NONE = "car_launcher_none"
+    const val CAR_LAUNCHER_VIPER = "car_launcher_viper"
+    const val CAR_LAUNCHER_HELLFIRE = "car_launcher_hellfire"
+    val CAR_LAUNCHER_IDS: List<String> = listOf(CAR_LAUNCHER_VIPER, CAR_LAUNCHER_HELLFIRE)
+
+    // Character Voice Packs (per-pack seconds + equipped slot stored in skillChargesJson)
+    const val VOICE_PACK_SECONDS_KEY = "voice_pack_seconds"
+    const val EQUIPPED_VOICE_PACK_SLOT_KEY = "equipped_voice_pack_slot"
+    const val VOICE_PACK_15M = "voice_pack_15m"
+    const val VOICE_PACK_45M = "voice_pack_45m"
+    const val VOICE_PACK_120M = "voice_pack_120m"
+    const val VOICE_PACK_300M = "voice_pack_300m"
+    val VOICE_PACK_IDS: List<String> = listOf(
+        VOICE_PACK_15M,
+        VOICE_PACK_45M,
+        VOICE_PACK_120M,
+        VOICE_PACK_300M
+    )
+
     val TOURNAMENT_ENTRY_TIERS: List<Double> = listOf(0.0, 20.0, 50.0, 100.0, 250.0)
 
     const val TELEGRAM_SUPPORT_USERNAME = "jim151"
@@ -195,6 +236,63 @@ object PlayArmoryCatalog {
     const val TELEGRAM_WEB_URL = "https://t.me/jim151"
 
     val items: List<ArmoryItem> = listOf(
+        // Character Voice Packs (Purchase with Game Coins, Equip, & Track Live Duration in Voice HUD)
+        ArmoryItem(
+            id = VOICE_PACK_15M,
+            category = ArmoryItemCategory.VOICE_PACK,
+            titleEn = "Agent Eva Voice Pack (15 Min)",
+            titleBn = "এজেন্ট ইভা ভয়েস প্যাক (১৫ মিনিট)",
+            descEn = "Special Ops tactical callouts +15 min live HD voice duration across WarLand & all games.",
+            descBn = "স্পেশাল অপস ট্যাকটিক্যাল ভয়েস ও ওয়ার ল্যান্ডসহ সব গেমে +১৫ মিনিট লাইভ টক-টাইম।",
+            priceGameCoins = 50.0,
+            iconGlyph = "🧕",
+            previewAccentHex = 0xFF10B981,
+            isConsumable = true,
+            voiceDurationSeconds = 15 * 60,
+            voiceShortLabel = "Eva"
+        ),
+        ArmoryItem(
+            id = VOICE_PACK_45M,
+            category = ArmoryItemCategory.VOICE_PACK,
+            titleEn = "Agent Sophia Voice Pack (45 Min)",
+            titleBn = "এজেন্ট সোফিয়া ভয়েস প্যাক (৪৫ মিনিট)",
+            descEn = "Vanguard frontline squad comms +45 min live voice duration for multiplayer rooms.",
+            descBn = "ভ্যানগার্ড ফ্রন্টলাইন স্কোয়াড ভয়েস ও সব মাল্টিপ্লেয়ার গেমে +৪৫ মিনিট টক-টাইম।",
+            priceGameCoins = 130.0,
+            iconGlyph = "👩‍🎤",
+            previewAccentHex = 0xFFEC4899,
+            isConsumable = true,
+            voiceDurationSeconds = 45 * 60,
+            voiceShortLabel = "Sophia"
+        ),
+        ArmoryItem(
+            id = VOICE_PACK_120M,
+            category = ArmoryItemCategory.VOICE_PACK,
+            titleEn = "Commando Zane Voice Pack (2 Hours)",
+            titleBn = "কমান্ডো জেইন ভয়েস প্যাক (২ ঘণ্টা)",
+            descEn = "Heavy infantry commander voice +120 min talk time for long tournaments & squad sessions.",
+            descBn = "কমান্ডো লিডার ভয়েস ও লম্বা টুর্নামেন্ট ম্যাচের জন্য +১২০ মিনিট লাইভ টক-টাইম।",
+            priceGameCoins = 300.0,
+            iconGlyph = "💂",
+            previewAccentHex = 0xFF6366F1,
+            isConsumable = true,
+            voiceDurationSeconds = 120 * 60,
+            voiceShortLabel = "Zane"
+        ),
+        ArmoryItem(
+            id = VOICE_PACK_300M,
+            category = ArmoryItemCategory.VOICE_PACK,
+            titleEn = "Apex Cyborg Voice Pack (5 Hours)",
+            titleBn = "অ্যাপেক্স সাইবর্গ ভয়েস প্যাক (৫ ঘণ্টা)",
+            descEn = "Best value! Futuristic cyborg comms +300 min uninterrupted in-game voice chat.",
+            descBn = "সেরা ভ্যালু! সাইবর্গ এলিট ভয়েস ও নিরবচ্ছিন্ন লাইভ কথা বলার জন্য +৩০০ মিনিট।",
+            priceGameCoins = 650.0,
+            iconGlyph = "🤖",
+            previewAccentHex = 0xFF8B5CF6,
+            isConsumable = true,
+            voiceDurationSeconds = 300 * 60,
+            voiceShortLabel = "Cyborg"
+        ),
         // Board Skins
         ArmoryItem(
             id = SKIN_ROYAL_EMERALD,
@@ -305,8 +403,8 @@ object PlayArmoryCatalog {
             category = ArmoryItemCategory.SKILL,
             titleEn = "Dice Reroll Shield (x1)",
             titleBn = "ডাইস রিরোল শিল্ড (১x)",
-            descEn = "Instantly reroll an unfavorable Ludo or Snakes & Ladders dice roll.",
-            descBn = "লুডু বা সাপ-সিঁড়িতে খারাপ ডাইস পড়লে পুনরায় রোল করুন।",
+            descEn = "Instantly reroll an unfavorable Ludo or Crown Conquest dice roll.",
+            descBn = "লুডু বা ক্রাউন কনকোয়েস্টে খারাপ ডাইস পড়লে পুনরায় রোল করুন।",
             priceGameCoins = 15.0,
             iconGlyph = "🎲",
             previewAccentHex = 0xFF10B981,
@@ -544,6 +642,85 @@ object PlayArmoryCatalog {
             iconGlyph = "♟️",
             previewAccentHex = 0xFF06B6D4,
             validityDays = 30
+        ),
+
+        // Apex Fury 3D Car Racing — Chassis, Mounted Guns & Rocket Launchers
+        ArmoryItem(
+            id = CAR_BODY_INTERCEPTOR,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Interceptor GT (Starter)",
+            titleBn = "ইন্টারসেপ্টর GT (স্টার্টার)",
+            descEn = "Balanced midnight cyan supercar chassis for highway combat racing.",
+            descBn = "হাইওয়ে কমব্যাট রেসিংয়ের জন্য ব্যালেন্সড সুপারকার চ্যাসিস।",
+            priceGameCoins = 0.0,
+            iconGlyph = "🏎️",
+            previewAccentHex = 0xFF06B6D4
+        ),
+        ArmoryItem(
+            id = CAR_BODY_APEX_GT,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Apex Nitro Hypercar",
+            titleBn = "অ্যাপেক্স নাইট্রো হাইপারকার",
+            descEn = "+14% Top Speed & faster Nitro recharge with crimson aero wing.",
+            descBn = "+১৪% টপ স্পিড ও দ্রুত নাইট্রো রিচার্জ অ্যারো সুপারকার।",
+            priceGameCoins = 75.0,
+            iconGlyph = "⚡",
+            previewAccentHex = 0xFFF97316
+        ),
+        ArmoryItem(
+            id = CAR_BODY_TITAN_ARMOR,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Titan Juggernaut V8",
+            titleBn = "টাইটান জগারনট V8",
+            descEn = "+35% Heavy Armored Chassis — absorbs barriers & rival blasts.",
+            descBn = "+৩৫% হেভি আর্মার্ড বডি — বাধা ও রকেটের ক্ষতি কমায়।",
+            priceGameCoins = 120.0,
+            iconGlyph = "🛡️",
+            previewAccentHex = 0xFF8B5CF6
+        ),
+        ArmoryItem(
+            id = CAR_GUN_VULCAN,
+            category = ArmoryItemCategory.CAR_GUN,
+            titleEn = "Roof Twin Vulcan MG",
+            titleBn = "রুফ টুইন ভলকান মেশিনগান",
+            descEn = "Rapid-fire dual roof machine guns to shred rival cars & wooden crates ahead.",
+            descBn = "সামনের গাড়ি ও ব্যারিয়ার ধ্বংস করতে হাই-স্পিড ডুয়াল মেশিনগান।",
+            priceGameCoins = 40.0,
+            iconGlyph = "🔫",
+            previewAccentHex = 0xFFF59E0B
+        ),
+        ArmoryItem(
+            id = CAR_GUN_PLASMA,
+            category = ArmoryItemCategory.CAR_GUN,
+            titleEn = "Hyperion Plasma Autocannon",
+            titleBn = "হাইপেরিয়ন প্লাজমা অটোক্যানন",
+            descEn = "High-damage neon plasma bolts that pierce armor & slow enemies.",
+            descBn = "হাই-ড্যামেজ প্লাজমা বোল্ট যা প্রতিপক্ষের গাড়ির স্পিড কমিয়ে দেয়।",
+            priceGameCoins = 85.0,
+            iconGlyph = "☄️",
+            previewAccentHex = 0xFF22D3EE
+        ),
+        ArmoryItem(
+            id = CAR_LAUNCHER_VIPER,
+            category = ArmoryItemCategory.CAR_LAUNCHER,
+            titleEn = "Viper Rocket Launcher",
+            titleBn = "ভাইপার রকেট লঞ্চার",
+            descEn = "Fires explosive rockets that BOOM rival racers & blast road barricades.",
+            descBn = "বিস্ফোরক রকেট ছুড়ে প্রতিপক্ষের গাড়ি ও রাস্তার বাধা উড়িয়ে দিন।",
+            priceGameCoins = 60.0,
+            iconGlyph = "🚀",
+            previewAccentHex = 0xFFEF4444
+        ),
+        ArmoryItem(
+            id = CAR_LAUNCHER_HELLFIRE,
+            category = ArmoryItemCategory.CAR_LAUNCHER,
+            titleEn = "Hellfire Twin Missile Pod",
+            titleBn = "হেলফায়ার টুইন মিসাইল পড",
+            descEn = "Dual lock-on tactical missiles with massive blast shockwave & fast reload.",
+            descBn = "ডুয়াল লক-অন মিসাইল ও শক্তিশালী শকওয়েভ বিস্ফোরণ ক্ষমতা।",
+            priceGameCoins = 110.0,
+            iconGlyph = "💥",
+            previewAccentHex = 0xFFEC4899
         )
     )
 
@@ -628,7 +805,14 @@ object PlayArmoryCatalog {
                 active.add(token)
             }
         }
-        return active + setOf(SKIN_ROYAL_EMERALD, AVATAR_MONARCH, WAR_CHAR_COMMANDO, WAR_CHAR_EVA, EMOTE_WAVE)
+        return active + setOf(
+            SKIN_ROYAL_EMERALD,
+            AVATAR_MONARCH,
+            WAR_CHAR_COMMANDO,
+            WAR_CHAR_EVA,
+            EMOTE_WAVE,
+            CAR_BODY_INTERCEPTOR
+        )
     }
 
     fun getRemainingDays(wallet: PlayWalletEntity, itemId: String, nowMillis: Long = System.currentTimeMillis()): Int? {
@@ -668,5 +852,228 @@ object PlayArmoryCatalog {
         val clean = charges.filterValues { it > 0 }
         val jsonObj = JsonObject(clean.mapValues { (_, count) -> JsonPrimitive(count) })
         return jsonObj.toString()
+    }
+
+    private fun hasAnyPerPackVoiceBalance(charges: Map<String, Int>): Boolean =
+        VOICE_PACK_IDS.any { (charges[it] ?: 0) > 0 }
+
+    private fun migrateLegacyVoiceBalance(charges: MutableMap<String, Int>) {
+        val legacySec = (charges[VOICE_PACK_SECONDS_KEY] ?: 0).coerceAtLeast(0)
+        if (legacySec > 0 && !hasAnyPerPackVoiceBalance(charges)) {
+            charges[VOICE_PACK_15M] = legacySec
+            if ((charges[EQUIPPED_VOICE_PACK_SLOT_KEY] ?: 0) !in 1..VOICE_PACK_IDS.size) {
+                charges[EQUIPPED_VOICE_PACK_SLOT_KEY] = 1
+            }
+        }
+    }
+
+    fun voicePackSeconds(wallet: PlayWalletEntity, packId: String): Int {
+        if (packId !in VOICE_PACK_IDS) return 0
+        val charges = parseSkillCharges(wallet.skillChargesJson)
+        if (hasAnyPerPackVoiceBalance(charges)) {
+            return (charges[packId] ?: 0).coerceAtLeast(0)
+        }
+        val legacySec = (charges[VOICE_PACK_SECONDS_KEY] ?: 0).coerceAtLeast(0)
+        return if (packId == VOICE_PACK_15M && legacySec > 0) legacySec else 0
+    }
+
+    fun equippedVoicePackId(wallet: PlayWalletEntity): String? {
+        val charges = parseSkillCharges(wallet.skillChargesJson)
+        val slot = charges[EQUIPPED_VOICE_PACK_SLOT_KEY] ?: 0
+        if (slot in 1..VOICE_PACK_IDS.size) {
+            return VOICE_PACK_IDS[slot - 1]
+        }
+        return VOICE_PACK_IDS.firstOrNull { voicePackSeconds(wallet, it) > 0 }
+    }
+
+    fun equippedVoicePack(wallet: PlayWalletEntity): ArmoryItem? =
+        equippedVoicePackId(wallet)?.let { itemById(it) }
+
+    fun voiceSecondsRemaining(wallet: PlayWalletEntity): Int {
+        val eqId = equippedVoicePackId(wallet) ?: return 0
+        return voicePackSeconds(wallet, eqId)
+    }
+
+    fun totalVoiceSecondsRemaining(wallet: PlayWalletEntity): Int =
+        VOICE_PACK_IDS.sumOf { voicePackSeconds(wallet, it) }
+
+    fun applyVoicePackPurchase(
+        wallet: PlayWalletEntity,
+        item: ArmoryItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlayWalletEntity {
+        require(item.category == ArmoryItemCategory.VOICE_PACK && item.voiceDurationSeconds > 0) {
+            "Item is not a valid voice pack"
+        }
+        val slotIdx = VOICE_PACK_IDS.indexOf(item.id)
+        require(slotIdx >= 0) { "Unknown voice pack id: ${item.id}" }
+
+        val charges = parseSkillCharges(wallet.skillChargesJson).toMutableMap()
+        migrateLegacyVoiceBalance(charges)
+
+        val prevPackSec = (charges[item.id] ?: 0).coerceAtLeast(0)
+        val nextPackSec = (prevPackSec + item.voiceDurationSeconds).coerceAtMost(360_000)
+        charges[item.id] = nextPackSec
+        charges[EQUIPPED_VOICE_PACK_SLOT_KEY] = slotIdx + 1
+        charges[VOICE_PACK_SECONDS_KEY] = nextPackSec
+
+        val existingTokens = wallet.ownedItemsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val nextTokens = if (item.id in existingTokens) existingTokens else existingTokens + item.id
+
+        return wallet.copy(
+            gameBalance = (wallet.gameBalance - item.priceGameCoins).coerceAtLeast(0.0),
+            ownedItemsCsv = nextTokens.joinToString(","),
+            skillChargesJson = serializeSkillCharges(charges),
+            updatedAt = nowMillis
+        )
+    }
+
+    fun applyVoicePackEquip(
+        wallet: PlayWalletEntity,
+        item: ArmoryItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlayWalletEntity {
+        require(item.category == ArmoryItemCategory.VOICE_PACK) { "Item is not a voice pack" }
+        val slotIdx = VOICE_PACK_IDS.indexOf(item.id)
+        require(slotIdx >= 0) { "Unknown voice pack id: ${item.id}" }
+
+        val charges = parseSkillCharges(wallet.skillChargesJson).toMutableMap()
+        migrateLegacyVoiceBalance(charges)
+
+        val packSec = (charges[item.id] ?: 0).coerceAtLeast(0)
+        require(packSec > 0) { "Buy or top up ${item.titleEn} first to equip it." }
+
+        charges[EQUIPPED_VOICE_PACK_SLOT_KEY] = slotIdx + 1
+        charges[VOICE_PACK_SECONDS_KEY] = packSec
+
+        return wallet.copy(
+            skillChargesJson = serializeSkillCharges(charges),
+            updatedAt = nowMillis
+        )
+    }
+
+    fun applyConsumeEquippedVoiceSeconds(
+        wallet: PlayWalletEntity,
+        deltaSeconds: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<PlayWalletEntity, Int> {
+        if (deltaSeconds <= 0) return wallet to voiceSecondsRemaining(wallet)
+        val charges = parseSkillCharges(wallet.skillChargesJson).toMutableMap()
+        migrateLegacyVoiceBalance(charges)
+
+        val slot = charges[EQUIPPED_VOICE_PACK_SLOT_KEY] ?: 0
+        val equippedId = if (slot in 1..VOICE_PACK_IDS.size) {
+            VOICE_PACK_IDS[slot - 1]
+        } else {
+            VOICE_PACK_IDS.firstOrNull { (charges[it] ?: 0) > 0 }
+        } ?: return wallet to 0
+
+        val prevSec = (charges[equippedId] ?: 0).coerceAtLeast(0)
+        val nextSec = (prevSec - deltaSeconds).coerceAtLeast(0)
+        if (nextSec > 0) {
+            charges[equippedId] = nextSec
+            charges[VOICE_PACK_SECONDS_KEY] = nextSec
+        } else {
+            charges.remove(equippedId)
+            charges.remove(VOICE_PACK_SECONDS_KEY)
+        }
+        val updated = wallet.copy(
+            skillChargesJson = serializeSkillCharges(charges),
+            updatedAt = nowMillis
+        )
+        return updated to nextSec
+    }
+
+    fun formatVoiceTime(totalSeconds: Int): String {
+        val safe = totalSeconds.coerceAtLeast(0)
+        val hours = safe / 3600
+        val mins = (safe % 3600) / 60
+        val secs = safe % 60
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, mins, secs)
+        } else {
+            "%02d:%02d".format(mins, secs)
+        }
+    }
+
+    // ---- Apex Fury 3D Car Durability, Coin Repair & Garage Slots ----
+    // Stored cleanly inside skillChargesJson using positive encoded values (hp + 1)
+    // so 0% wrecked state remains > 0 and is never pruned by serializeSkillCharges().
+
+    fun carHpPercent(wallet: PlayWalletEntity): Int {
+        val charges = parseSkillCharges(wallet.skillChargesJson)
+        val encoded = charges[CAR_HP_KEY] ?: return 100
+        return (encoded - 1).coerceIn(0, 100)
+    }
+
+    fun withCarHpPercent(wallet: PlayWalletEntity, hpPercent: Int, nowMillis: Long = System.currentTimeMillis()): PlayWalletEntity {
+        val clamped = hpPercent.coerceIn(0, 100)
+        val charges = parseSkillCharges(wallet.skillChargesJson).toMutableMap()
+        charges[CAR_HP_KEY] = clamped + 1
+        return wallet.copy(
+            skillChargesJson = serializeSkillCharges(charges),
+            updatedAt = nowMillis
+        )
+    }
+
+    fun carRepairCostCoins(hpPercent: Int): Double {
+        val clamped = hpPercent.coerceIn(0, 100)
+        if (clamped >= 100) return 0.0
+        val missing = 100 - clamped
+        return kotlin.math.ceil(missing * 0.35).coerceAtLeast(5.0)
+    }
+
+    fun equippedCarBodyId(wallet: PlayWalletEntity): String {
+        val owned = ownedItemSet(wallet)
+        val slot = (parseSkillCharges(wallet.skillChargesJson)[EQUIPPED_CAR_BODY_SLOT_KEY] ?: 1) - 1
+        val candidate = CAR_BODY_IDS.getOrNull(slot)
+        return if (candidate != null && candidate in owned) candidate else CAR_BODY_INTERCEPTOR
+    }
+
+    fun equippedCarGunId(wallet: PlayWalletEntity): String {
+        val owned = ownedItemSet(wallet)
+        val slot = parseSkillCharges(wallet.skillChargesJson)[EQUIPPED_CAR_GUN_SLOT_KEY] ?: 0
+        if (slot in 1..CAR_GUN_IDS.size) {
+            val candidate = CAR_GUN_IDS[slot - 1]
+            if (candidate in owned) return candidate
+        }
+        return CAR_GUN_IDS.firstOrNull { it in owned } ?: CAR_GUN_NONE
+    }
+
+    fun equippedCarLauncherId(wallet: PlayWalletEntity): String {
+        val owned = ownedItemSet(wallet)
+        val slot = parseSkillCharges(wallet.skillChargesJson)[EQUIPPED_CAR_LAUNCHER_SLOT_KEY] ?: 0
+        if (slot in 1..CAR_LAUNCHER_IDS.size) {
+            val candidate = CAR_LAUNCHER_IDS[slot - 1]
+            if (candidate in owned) return candidate
+        }
+        return CAR_LAUNCHER_IDS.firstOrNull { it in owned } ?: CAR_LAUNCHER_NONE
+    }
+
+    fun applyCarEquipmentEquip(
+        wallet: PlayWalletEntity,
+        item: ArmoryItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlayWalletEntity {
+        val charges = parseSkillCharges(wallet.skillChargesJson).toMutableMap()
+        when (item.category) {
+            ArmoryItemCategory.CAR_BODY -> {
+                val idx = CAR_BODY_IDS.indexOf(item.id)
+                if (idx >= 0) charges[EQUIPPED_CAR_BODY_SLOT_KEY] = idx + 1
+            }
+            ArmoryItemCategory.CAR_GUN -> {
+                val idx = CAR_GUN_IDS.indexOf(item.id)
+                if (idx >= 0) charges[EQUIPPED_CAR_GUN_SLOT_KEY] = idx + 1
+            }
+            ArmoryItemCategory.CAR_LAUNCHER -> {
+                val idx = CAR_LAUNCHER_IDS.indexOf(item.id)
+                if (idx >= 0) charges[EQUIPPED_CAR_LAUNCHER_SLOT_KEY] = idx + 1
+            }
+            else -> return wallet
+        }
+        return wallet.copy(
+            skillChargesJson = serializeSkillCharges(charges),
+            updatedAt = nowMillis
+        )
     }
 }

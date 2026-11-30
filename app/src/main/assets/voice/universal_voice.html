@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>FinPlay Universal Voice Bridge</title>
+</head>
+<body style="margin:0;background:transparent;">
+<script>
+(function () {
+  var AGORA_SDK_URL = 'https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js';
+  var sdkPromise = null;
+
+  var state = {
+    client: null,
+    localTrack: null,
+    remoteUsers: {},
+    connected: false,
+    connecting: false,
+    micMuted: false,
+    speakerMuted: false,
+    providerId: '',
+    channelName: '',
+    agoraUid: 0,
+    sessionStartMs: 0,
+    lastReportMs: 0,
+    lastTickMs: 0,
+    pendingDeltaSec: 0,
+    reportTimer: null,
+    meterTimer: null,
+    reconnectTimer: null,
+    reconnectAttempts: 0,
+    maxReconnectAttempts: 3,
+    userLeft: false,
+    speakingLocal: false,
+    ctx: {
+      uid: '',
+      displayName: 'Player',
+      matchId: '',
+      gameId: 'ARENA',
+      idToken: '',
+      authenticated: false,
+      functionsBaseUrl: 'https://us-central1-gen-lang-client-0974217234.cloudfunctions.net',
+      micGranted: false,
+      voiceSecondsRemaining: 0
+    }
+  };
+
+  function loadAgoraSdk() {
+    if (window.AgoraRTC) return Promise.resolve(window.AgoraRTC);
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise(function (resolve, reject) {
+      var settled = false;
+      var s = document.createElement('script');
+      s.src = AGORA_SDK_URL;
+      s.async = true;
+      var fail = function (msg) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        sdkPromise = null;
+        try { s.remove(); } catch (_) {}
+        reject(new Error(msg));
+      };
+      var t = setTimeout(function () { fail('Voice SDK load timed out'); }, 9000);
+      s.onload = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        if (window.AgoraRTC) {
+          try { window.AgoraRTC.setLogLevel(3); } catch (_) {}
+          resolve(window.AgoraRTC);
+        } else {
+          sdkPromise = null;
+          reject(new Error('AgoraRTC missing after load'));
+        }
+      };
+      s.onerror = function () { fail('Voice SDK unreachable'); };
+      document.head.appendChild(s);
+    });
+    return sdkPromise;
+  }
+
+  // Pre-warm SDK immediately while online
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    loadAgoraSdk().catch(function () {});
+  }
+
+  function postStatus(type, extra) {
+    try {
+      if (window.NativeVoiceBridge && typeof window.NativeVoiceBridge.onVoiceEvent === 'function') {
+        var payload = Object.assign({
+          type: type,
+          connected: state.connected,
+          connecting: state.connecting,
+          micMuted: state.micMuted,
+          speakerMuted: state.speakerMuted,
+          speakingLocal: state.speakingLocal,
+          remainingSec: Math.max(0, Math.floor(state.ctx.voiceSecondsRemaining || 0)),
+          remoteCount: Object.keys(state.remoteUsers).length
+        }, extra || {});
+        window.NativeVoiceBridge.onVoiceEvent(JSON.stringify(payload));
+      }
+    } catch (_) {}
+  }
+
+  function flushConsumedSeconds(force) {
+    var sec = Math.floor(state.pendingDeltaSec);
+    if (sec <= 0 && !force) return;
+    if (sec > 0) {
+      state.pendingDeltaSec -= sec;
+      try {
+        if (window.NativeVoiceBridge && typeof window.NativeVoiceBridge.onVoiceSecondsConsumed === 'function') {
+          window.NativeVoiceBridge.onVoiceSecondsConsumed(sec);
+        }
+      } catch (_) {}
+    }
+  }
+
+  async function requestToken(isRenewal) {
+    var url = state.ctx.functionsBaseUrl.replace(/\/$/, '') + '/requestVoiceToken';
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeoutId = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
+    try {
+      var resp = await fetch(url, {
+        method: 'POST',
+        signal: controller ? controller.signal : undefined,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + state.ctx.idToken
+        },
+        body: JSON.stringify({
+          matchId: state.ctx.matchId || ('gm_' + state.ctx.gameId),
+          squadId: 'room_' + (state.ctx.matchId || state.ctx.gameId),
+          mode: 'SQUAD',
+          isRenewal: !!isRenewal
+        })
+      });
+      var data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok || data.error) {
+        var err = new Error(data.message || data.error || ('HTTP ' + resp.status));
+        err.code = data.code || data.error || 'TOKEN_FAILED';
+        throw err;
+      }
+      return data;
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        throw new Error('Voice token request timed out');
+      }
+      throw e;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  async function reportUsage(durationSec) {
+    if (!state.providerId || durationSec <= 0 || !state.ctx.idToken) return;
+    try {
+      var url = state.ctx.functionsBaseUrl.replace(/\/$/, '') + '/reportVoiceUsage';
+      await fetch(url, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + state.ctx.idToken
+        },
+        body: JSON.stringify({
+          providerId: state.providerId,
+          durationSec: Math.round(durationSec),
+          matchId: state.ctx.matchId,
+          channelName: state.channelName
+        })
+      });
+    } catch (_) {}
+  }
+
+  function clearReconnect() {
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect() {
+    if (state.userLeft || (state.ctx.voiceSecondsRemaining || 0) <= 0) return;
+    if (!state.ctx.authenticated || !state.ctx.idToken) return;
+    if (state.reconnectAttempts >= state.maxReconnectAttempts) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    clearReconnect();
+    state.reconnectAttempts += 1;
+    var delayMs = 1500 * Math.pow(2, state.reconnectAttempts - 1);
+    state.reconnectTimer = setTimeout(function () {
+      state.reconnectTimer = null;
+      if (!state.userLeft && !state.connected && !state.connecting) {
+        joinVoice();
+      }
+    }, delayMs);
+  }
+
+  function startMetering() {
+    stopMetering();
+    state.lastTickMs = Date.now();
+    state.lastReportMs = Date.now();
+
+    state.meterTimer = setInterval(function () {
+      if (!state.connected) return;
+      var now = Date.now();
+      if (document.hidden) {
+        state.lastTickMs = now;
+        return;
+      }
+      var dt = Math.min(5, Math.max(0, (now - state.lastTickMs) / 1000));
+      state.lastTickMs = now;
+      if (dt <= 0) return;
+
+      state.ctx.voiceSecondsRemaining = Math.max(0, (state.ctx.voiceSecondsRemaining || 0) - dt);
+      state.pendingDeltaSec += dt;
+      if (state.pendingDeltaSec >= 4) {
+        flushConsumedSeconds(false);
+      }
+
+      if (state.ctx.voiceSecondsRemaining <= 0.1) {
+        flushConsumedSeconds(true);
+        leaveVoice('VOICE_PACK_EXHAUSTED');
+        postStatus('PACK_EXHAUSTED', {
+          message: 'Voice pack exhausted. Earn Game Coins and buy a Voice Pack in Game Shop.'
+        });
+        return;
+      }
+      postStatus('TICK', {});
+    }, 1000);
+
+    state.reportTimer = setInterval(function () {
+      if (!state.connected) return;
+      var now = Date.now();
+      var dur = Math.round((now - state.lastReportMs) / 1000);
+      if (dur >= 15) {
+        state.lastReportMs = now;
+        reportUsage(dur);
+      }
+    }, 30000);
+  }
+
+  function stopMetering() {
+    if (state.meterTimer) { clearInterval(state.meterTimer); state.meterTimer = null; }
+    if (state.reportTimer) { clearInterval(state.reportTimer); state.reportTimer = null; }
+  }
+
+  async function ensureLocalTrackPublished() {
+    if (!state.client || state.client.connectionState !== 'CONNECTED' || !window.AgoraRTC) return;
+    if (!state.localTrack) {
+      state.localTrack = await window.AgoraRTC.createMicrophoneAudioTrack({
+        encoderConfig: 'speech_low_quality',
+        AEC: true,
+        ANS: true,
+        AGC: true
+      });
+    }
+    await state.localTrack.setEnabled(!state.micMuted);
+    var already = Array.isArray(state.client.localTracks) && state.client.localTracks.indexOf(state.localTrack) !== -1;
+    if (!already) {
+      await state.client.publish([state.localTrack]);
+    }
+  }
+
+  async function joinVoice() {
+    if (state.connected || state.connecting) return;
+    if ((state.ctx.voiceSecondsRemaining || 0) <= 0) {
+      postStatus('PACK_EXHAUSTED', {
+        message: 'Voice pack required! Play games to earn Game Coins and buy a Voice Pack in Game Shop.'
+      });
+      return;
+    }
+    if (!state.ctx.authenticated || !state.ctx.idToken) {
+      postStatus('AUTH_REQUIRED', {
+        message: 'Sign in with Google in Arena to connect live voice chat.'
+      });
+      return;
+    }
+
+    state.userLeft = false;
+    state.connecting = true;
+    clearReconnect();
+    postStatus('CONNECTING', {});
+
+    try {
+      // Parallel SDK load + token request cuts join latency ~50%
+      var results = await Promise.all([loadAgoraSdk(), requestToken(false)]);
+      var AgoraRTC = results[0];
+      var tokenData = results[1];
+
+      state.providerId = tokenData.providerId || '';
+      state.channelName = tokenData.channelName || '';
+      state.agoraUid = tokenData.uid || 0;
+
+      if (!state.client) {
+        state.client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+        state.client.enableAudioVolumeIndicator();
+
+        state.client.on('user-published', async function (user, mediaType) {
+          if (mediaType !== 'audio') return;
+          try {
+            await state.client.subscribe(user, mediaType);
+            state.remoteUsers[String(user.uid)] = user;
+            if (!state.speakerMuted && user.audioTrack) {
+              user.audioTrack.play();
+            }
+            postStatus('REMOTE_UPDATE', {});
+          } catch (_) {}
+        });
+
+        state.client.on('user-unpublished', function (user, mediaType) {
+          if (mediaType === 'audio') {
+            delete state.remoteUsers[String(user.uid)];
+            postStatus('REMOTE_UPDATE', {});
+          }
+        });
+
+        state.client.on('user-left', function (user) {
+          delete state.remoteUsers[String(user.uid)];
+          postStatus('REMOTE_UPDATE', {});
+        });
+
+        state.client.on('volume-indicator', function (volumes) {
+          var speaking = false;
+          for (var i = 0; i < volumes.length; i++) {
+            var v = volumes[i];
+            if ((v.uid === 0 || String(v.uid) === String(state.agoraUid)) && v.level > 12 && !state.micMuted) {
+              speaking = true;
+            }
+          }
+          if (speaking !== state.speakingLocal) {
+            state.speakingLocal = speaking;
+            postStatus('SPEAKING', {});
+          }
+        });
+
+        state.client.on('token-privilege-will-expire', async function () {
+          try {
+            var refreshed = await requestToken(true);
+            if (refreshed && refreshed.token) {
+              await state.client.renewToken(refreshed.token);
+            }
+          } catch (_) {}
+        });
+
+        state.client.on('token-privilege-did-expire', function () {
+          if (!state.userLeft && !state.connecting) {
+            state.connected = false;
+            joinVoice();
+          }
+        });
+
+        state.client.on('connection-state-change', function (cur, prev, reason) {
+          if (cur === 'DISCONNECTED' && prev === 'CONNECTED' && !state.userLeft && reason && reason !== 'LEAVE') {
+            state.connected = false;
+            postStatus('DISCONNECTED', { reason: reason });
+            scheduleReconnect();
+          }
+        });
+      } else if (state.client.connectionState && state.client.connectionState !== 'DISCONNECTED') {
+        try { await state.client.leave(); } catch (_) {}
+      }
+
+      await state.client.join(tokenData.appId, tokenData.channelName, tokenData.token, tokenData.uid);
+      await ensureLocalTrackPublished();
+
+      state.reconnectAttempts = 0;
+      state.connected = true;
+      state.connecting = false;
+      state.sessionStartMs = Date.now();
+      startMetering();
+      postStatus('CONNECTED', { channelName: state.channelName });
+    } catch (err) {
+      state.connecting = false;
+      state.connected = false;
+      await cleanupTracks();
+      postStatus('ERROR', { message: (err && err.message) ? err.message : 'Voice connection failed' });
+      scheduleReconnect();
+    }
+  }
+
+  async function cleanupTracks() {
+    try {
+      if (state.localTrack) {
+        state.localTrack.stop();
+        state.localTrack.close();
+        state.localTrack = null;
+      }
+    } catch (_) {}
+    try {
+      if (state.client && state.client.connectionState !== 'DISCONNECTED') {
+        await state.client.leave();
+      }
+    } catch (_) {}
+    state.remoteUsers = {};
+    state.speakingLocal = false;
+  }
+
+  async function leaveVoice(reason) {
+    state.userLeft = true;
+    clearReconnect();
+    stopMetering();
+    flushConsumedSeconds(true);
+    if (state.connected && state.lastReportMs > 0) {
+      var tail = Math.round((Date.now() - state.lastReportMs) / 1000);
+      if (tail > 0) reportUsage(tail);
+    }
+    state.connected = false;
+    state.connecting = false;
+    await cleanupTracks();
+    postStatus('DISCONNECTED', { reason: reason || 'USER' });
+  }
+
+  window.addEventListener('online', function () {
+    if (!state.userLeft && !state.connected && !state.connecting && state.reconnectAttempts > 0) {
+      state.reconnectAttempts = 0;
+      joinVoice();
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      state.lastTickMs = Date.now();
+    }
+  });
+
+  window.universalVoice = {
+    setContext: function (jsonStr) {
+      try {
+        var next = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        state.ctx = Object.assign(state.ctx, next || {});
+        if (state.connected && (state.ctx.voiceSecondsRemaining || 0) <= 0) {
+          leaveVoice('VOICE_PACK_EXHAUSTED');
+        }
+        postStatus('CONTEXT_SYNC', {});
+      } catch (_) {}
+    },
+    join: joinVoice,
+    leave: leaveVoice,
+    toggleMic: async function () {
+      state.micMuted = !state.micMuted;
+      if (!state.micMuted && !state.localTrack && state.connected) {
+        try { await ensureLocalTrackPublished(); } catch (_) {}
+      }
+      if (state.localTrack) {
+        try { await state.localTrack.setEnabled(!state.micMuted); } catch (_) {}
+      }
+      if (state.micMuted) state.speakingLocal = false;
+      postStatus('MIC_CHANGED', {});
+    },
+    toggleSpeaker: function () {
+      state.speakerMuted = !state.speakerMuted;
+      Object.keys(state.remoteUsers).forEach(function (k) {
+        var u = state.remoteUsers[k];
+        if (u && u.audioTrack) {
+          try {
+            if (state.speakerMuted) u.audioTrack.stop();
+            else u.audioTrack.play();
+          } catch (_) {}
+        }
+      });
+      postStatus('SPEAKER_CHANGED', {});
+    }
+  };
+})();
+</script>
+</body>
+</html>

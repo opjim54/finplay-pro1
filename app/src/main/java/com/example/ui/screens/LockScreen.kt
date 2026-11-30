@@ -50,12 +50,34 @@ fun LockScreen(
     expectedPinLength: Int = 4,
     authError: String?,
     onVerifyPin: (String) -> Boolean,
+    onVerifyPinAsync: ((String, (Boolean) -> Unit) -> Unit)? = null,
     onClearError: () -> Unit = {},
     onRequestBiometric: () -> Unit,
     onLogout: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val targetPinLen = expectedPinLength.coerceIn(4, 6)
     var pin by remember { mutableStateOf("") }
+    var verifying by remember { mutableStateOf(false) }
+
+    val submitPin: (String) -> Unit = { candidate ->
+        if (!verifying) {
+            if (onVerifyPinAsync != null) {
+                verifying = true
+                onVerifyPinAsync(candidate) { matched ->
+                    verifying = false
+                    pin = ""
+                    if (!matched) {
+                        // authError state is updated by ViewModel
+                    }
+                }
+            } else {
+                if (onVerifyPin(candidate)) {
+                    pin = ""
+                }
+            }
+        }
+    }
 
     LaunchedEffect(biometricAvailable, biometricEnabled) {
         if (biometricAvailable && biometricEnabled) {
@@ -108,9 +130,9 @@ fun LockScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // PIN Dots
+                // PIN Dots (dynamically matches user's configured PIN length)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(6) { idx ->
+                    repeat(targetPinLen) { idx ->
                         val filled = idx < pin.length
                         Box(
                             modifier = Modifier
@@ -152,7 +174,7 @@ fun LockScreen(
                                     modifier = Modifier
                                         .size(72.dp, 56.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .clickable {
+                                        .clickable(enabled = !verifying) {
                                             when (key) {
                                                 "CLR" -> {
                                                     pin = ""
@@ -162,13 +184,11 @@ fun LockScreen(
                                                     if (pin.isNotEmpty()) pin = pin.dropLast(1)
                                                     onClearError()
                                                 }
-                                                else -> if (pin.length < 6) {
+                                                else -> if (pin.length < targetPinLen) {
                                                     onClearError()
                                                     pin += key
-                                                    if (pin.length == expectedPinLength.coerceIn(4, 6)) {
-                                                        if (onVerifyPin(pin)) {
-                                                            pin = ""
-                                                        }
+                                                    if (pin.length == targetPinLen) {
+                                                        submitPin(pin)
                                                     }
                                                 }
                                             }
@@ -194,11 +214,8 @@ fun LockScreen(
 
                 if (pin.length >= 4) {
                     Button(
-                        onClick = {
-                            if (onVerifyPin(pin)) {
-                                pin = ""
-                            }
-                        },
+                        onClick = { submitPin(pin) },
+                        enabled = !verifying,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pin_unlock_submit_button")

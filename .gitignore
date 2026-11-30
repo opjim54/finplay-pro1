@@ -16,13 +16,4 @@
 local.properties
 .env
 debug.keystore
-*-debug.log
-
-# Exclude raw 3D modeling and animation source folders as requested by user
-3dmodel/
-animation/
-
-# Dev tooling & logs
-.aistudio/
-.superpowers/
-firestore-emulator.log
+*.log

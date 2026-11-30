@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class ExampleRobolectricTest {
 
   @get:Rule
@@ -28,7 +28,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Smart Finance Life", appName)
+    assertEquals("FinPlay Pro", appName)
   }
 
   @Test
@@ -36,7 +36,7 @@ class ExampleRobolectricTest {
     val bn = stringsFor(AppLanguage.BANGLA)
     val en = stringsFor(AppLanguage.ENGLISH)
     assertTrue(bn.appTitle.isNotBlank())
-    assertEquals("Smart Finance Life", en.appTitle)
+    assertEquals("FinPlay Pro", en.appTitle)
     assertEquals("Home", en.navDashboard)
   }
 

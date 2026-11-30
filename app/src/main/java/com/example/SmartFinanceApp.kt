@@ -19,11 +19,13 @@ class SmartFinanceApp : Application(), Configuration.Provider {
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setMinimumLoggingLevel(Log.INFO)
+            .setMinimumLoggingLevel(Log.WARN)
             .build()
 
     override fun onCreate() {
         super.onCreate()
+        com.example.security.SecurityShield.init(this)
+        runCatching { android.webkit.WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
         repository = FinanceRepository(this)
         LanguageManager.bind(repository.prefs)
         NotificationHelper.ensureChannels(this)
@@ -33,16 +35,35 @@ class SmartFinanceApp : Application(), Configuration.Provider {
         applicationScope.launch {
             repository.ensureInitialized()
             val prefs = repository.prefs.getSnapshot()
-            BackupScheduler.configureDailyAutoBackup(this@SmartFinanceApp, prefs.dailyAutoBackupEnabled)
+            val taskSoundUri = com.example.domain.TaskAlertSoundManager.resolveNotificationSoundUri(
+                this@SmartFinanceApp,
+                prefs.taskAlertSoundPath
+            )
+            NotificationHelper.ensureTaskReminderChannel(this@SmartFinanceApp, taskSoundUri)
+            val effectiveSchedule = prefs.backupScheduleFrequency
+            BackupScheduler.configureScheduledBackup(this@SmartFinanceApp, effectiveSchedule)
+            if (effectiveSchedule != com.example.data.backup.BackupScheduleFrequency.OFF && prefs.nextScheduledBackupAt == 0L) {
+                repository.prefs.setNextScheduledBackupAt(
+                    BackupScheduler.computeNextScheduledTimestamp(effectiveSchedule)
+                )
+            }
             repository.processDueRecurringRules()
             com.example.domain.ReminderScheduler.evaluateDueRemindersNow(this@SmartFinanceApp)
-            val oneDayMs = 24L * 60L * 60L * 1000L
-            val isDailyOverdue = prefs.dailyAutoBackupEnabled &&
-                (prefs.lastDriveBackupAt == 0L || System.currentTimeMillis() - prefs.lastDriveBackupAt >= oneDayMs)
-            if ((prefs.connectedGmail.isNotBlank() || prefs.driveAuthorized) &&
-                (prefs.pendingCloudSync || isDailyOverdue)
+            val scheduleIntervalMs = when (effectiveSchedule) {
+                com.example.data.backup.BackupScheduleFrequency.DAILY -> 24L * 60L * 60L * 1000L
+                com.example.data.backup.BackupScheduleFrequency.WEEKLY -> 7L * 24L * 60L * 60L * 1000L
+                com.example.data.backup.BackupScheduleFrequency.OFF -> Long.MAX_VALUE
+            }
+            val isScheduledOverdue = effectiveSchedule != com.example.data.backup.BackupScheduleFrequency.OFF &&
+                (prefs.lastDriveBackupAt == 0L || System.currentTimeMillis() - prefs.lastDriveBackupAt >= scheduleIntervalMs)
+            if (repository.isNetworkOnline() &&
+                (prefs.connectedGmail.isNotBlank() || prefs.driveAuthorized) &&
+                (prefs.pendingCloudSync || isScheduledOverdue)
             ) {
-                repository.syncPendingDriveBackupQuietly()
+                repository.syncPendingDriveBackupQuietly(
+                    forceIfUnchanged = isScheduledOverdue,
+                    postNotifications = false
+                )
             }
         }
     }

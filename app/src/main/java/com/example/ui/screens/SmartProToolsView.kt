@@ -22,10 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -580,7 +580,7 @@ fun SmartProToolView(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -735,7 +735,7 @@ private fun ProActionButtons(
             enabled = resultText.isNotBlank(),
             modifier = Modifier.weight(1f)
         ) {
-            Icon(Icons.Default.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(strings.saveToNote)
         }

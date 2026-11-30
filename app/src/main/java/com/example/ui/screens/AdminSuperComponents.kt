@@ -822,11 +822,15 @@ fun AdminTournamentsAndBotsTab(
                                     "FREE_FIRE" to "Free Fire",
                                     "LUDO" to "Ludo (2–5P)",
                                     "SHOLO_GUTI" to "Sholo Guti (16 Beads)",
-                                    "SNAKES_LADDERS" to "Snakes & Ladders",
-                                    "CARROM" to "Carrom 3D",
-                                    "CHESS" to "Chess",
-                                    "FRUIT_SLASH" to "Fruit Slash 3D",
-                                    "WAR_LAND" to "War Land 3D",
+                                    "SNAKES_LADDERS" to "Crown Conquest (4P)",
+                                    "CARROM" to "Carrom 3D (2P)",
+                                    "BALL_POOL" to "8-Ball Pool (2P)",
+                                    "CONNECT_FOUR" to "Crown Connect 4 (2P)",
+                                    "CHESS" to "Chess (2P)",
+                                    "FRUIT_SLASH" to "Fruit Slash 3D (4P)",
+                                    "WAR_LAND" to "War Land 3D (20P)",
+                                    "STRIKE_ARENA" to "Strike Arena (6P)",
+                                    "CAR_RACING" to "Apex Fury 3D (6P)",
                                     "PUBG" to "PUBG"
                                 ).forEach { (catCode, label) ->
                                     FilterChip(
@@ -863,9 +867,21 @@ fun AdminTournamentsAndBotsTab(
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
+                                                "BALL_POOL" -> {
+                                                    mode = "8-BALL 1v1"
+                                                    title = "FinPlay Pro 8-Ball Pool Championship"
+                                                    slots = "16"
+                                                    perKill = "0"
+                                                }
+                                                "CONNECT_FOUR" -> {
+                                                    mode = "CROWN 7x6"
+                                                    title = "Crown Connect Four Masters Cup"
+                                                    slots = "16"
+                                                    perKill = "0"
+                                                }
                                                 "SNAKES_LADDERS" -> {
-                                                    mode = "CLASSIC 100"
-                                                    title = "FinPlay Pro Snakes & Ladders Masters"
+                                                    mode = "3-HERO 64"
+                                                    title = "FinPlay Pro Crown Conquest Masters"
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
@@ -876,9 +892,21 @@ fun AdminTournamentsAndBotsTab(
                                                     perKill = "0"
                                                 }
                                                 "WAR_LAND" -> {
-                                                    mode = "3D ROYALE"
-                                                    title = "War Land 3D Survival Cup"
-                                                    slots = "32"
+                                                    mode = "20P ROYALE"
+                                                    title = "War Land 3D 20P Survival Cup"
+                                                    slots = "20"
+                                                    perKill = "10"
+                                                }
+                                                "STRIKE_ARENA" -> {
+                                                    mode = "6P SQUAD"
+                                                    title = "FinPlay Strike Arena 6P Cup"
+                                                    slots = "24"
+                                                    perKill = "8"
+                                                }
+                                                "CAR_RACING" -> {
+                                                    mode = "6P HIGHWAY GP"
+                                                    title = "Apex Fury 3D Highway Combat Cup"
+                                                    slots = "24"
                                                     perKill = "10"
                                                 }
                                                 else -> {
@@ -1496,11 +1524,21 @@ fun AdminBroadcastNotificationsTab(
 @Composable
 fun AdminSecretLoginConfigCard(
     onUpdateSecretCredentials: (String, String) -> Unit,
-    onUpdateAdminPortalKey: (String) -> Unit = {}
+    onUpdateAdminPortalKey: (String) -> Unit = {},
+    isDefaultAdminRotated: Boolean = false
 ) {
     var secUser by remember { mutableStateOf("") }
     var secPass by remember { mutableStateOf("") }
     var newPortalKey by remember { mutableStateOf("") }
+    val strength = remember(secPass) { com.example.security.SecurityShield.evaluatePasswordStrength(secPass) }
+    val strengthColor = when {
+        secPass.isBlank() -> MaterialTheme.colorScheme.outline
+        strength.score <= 1 -> Color(0xFFDC2626)
+        strength.score == 2 -> Color(0xFFD97706)
+        strength.score == 3 -> Color(0xFF0284C7)
+        else -> Color(0xFF059669)
+    }
+
     LedgerCard(modifier = Modifier.fillMaxWidth()) {
         Text("Same-APK Secret Admin Login Credentials", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
@@ -1508,13 +1546,34 @@ fun AdminSecretLoginConfigCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (!isDefaultAdminRotated) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFFD97706).copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_default_password_warning_banner")
+            ) {
+                Text(
+                    text = "Public Release Warning: Default Admin credentials are still active. Set a strong 8+ character username & password before sharing your APK publicly.",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFD97706),
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = secUser,
             onValueChange = { secUser = it },
             label = { Text("New Secret Admin Username (min 4 chars)") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_rotate_username_input")
         )
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
@@ -1522,8 +1581,45 @@ fun AdminSecretLoginConfigCard(
             onValueChange = { secPass = it },
             label = { Text("New Secret Admin Password (min 8 chars)") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_rotate_password_input")
         )
+        if (secPass.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Strength: ${strength.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = strengthColor
+                )
+                Text(
+                    text = buildString {
+                        if (strength.hasMinLength) append("8+✓ ") else append("8+ ")
+                        if (strength.hasUppercase) append("A-Z✓ ") else append("A-Z ")
+                        if (strength.hasDigit) append("0-9✓ ") else append("0-9 ")
+                        if (strength.hasSymbol) append("#!✓") else append("#!")
+                    }.trim(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (strength.score / 4f).coerceIn(0.1f, 1f) },
+                color = strengthColor,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
@@ -1534,7 +1630,9 @@ fun AdminSecretLoginConfigCard(
                 }
             },
             enabled = secUser.trim().length >= 4 && secPass.trim().length >= 8,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_rotate_credentials_button")
         ) {
             Text("Rotate Secret Admin Login")
         }
@@ -1555,7 +1653,9 @@ fun AdminSecretLoginConfigCard(
             onValueChange = { newPortalKey = it },
             label = { Text("New Admin Portal Key (min 6 chars)") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_rotate_portal_key_input")
         )
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
@@ -1566,7 +1666,9 @@ fun AdminSecretLoginConfigCard(
                 }
             },
             enabled = newPortalKey.trim().length >= 6,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_rotate_portal_key_button")
         ) {
             Text("Rotate Admin Portal Key")
         }

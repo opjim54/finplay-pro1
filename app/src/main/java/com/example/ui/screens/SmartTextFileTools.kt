@@ -22,10 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
@@ -186,6 +186,16 @@ fun SmartTextAndFileToolView(
         return cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
     }
 
+    if (tool == SmartToolId.STYLISH_TEXT_STUDIO) {
+        StylishTextStudioView(
+            onCopy = { copyToClipboard(it) },
+            onSaveToNote = { saveTextToKeepNote(it) },
+            onPaste = { pasteFromClipboard() },
+            onNotify = onNotify
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -198,13 +208,7 @@ fun SmartTextAndFileToolView(
         }
 
         when (tool) {
-            SmartToolId.STYLISH_TEXT_STUDIO -> {
-                StylishTextStudioView(
-                    onCopy = { copyToClipboard(it) },
-                    onSaveToNote = { saveTextToKeepNote(it) },
-                    onNotify = onNotify
-                )
-            }
+            SmartToolId.STYLISH_TEXT_STUDIO -> Unit
 
             SmartToolId.WORD_COUNTER, SmartToolId.CHAR_COUNTER -> {
                 OutlinedTextField(
@@ -235,7 +239,7 @@ fun SmartTextAndFileToolView(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -326,7 +330,7 @@ fun SmartTextAndFileToolView(
                         enabled = outputText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -361,7 +365,7 @@ fun SmartTextAndFileToolView(
                         enabled = outputText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -400,7 +404,7 @@ fun SmartTextAndFileToolView(
                         enabled = outputText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -433,7 +437,7 @@ fun SmartTextAndFileToolView(
                         enabled = outputText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }
@@ -512,7 +516,7 @@ fun SmartTextAndFileToolView(
                         onClick = { saveTextToKeepNote(outputText) },
                         enabled = outputText.isNotBlank()
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = strings.saveToNote)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = strings.saveToNote)
                     }
                 }
             }
@@ -553,7 +557,7 @@ fun SmartTextAndFileToolView(
                         onClick = { saveTextToKeepNote(outputText) },
                         enabled = outputText.isNotBlank()
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = strings.saveToNote)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = strings.saveToNote)
                     }
                 }
             }
@@ -600,7 +604,7 @@ fun SmartTextAndFileToolView(
                         enabled = outputText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.NoteAdd, contentDescription = strings.saveToNote)
+                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = strings.saveToNote)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.saveToNote)
                     }

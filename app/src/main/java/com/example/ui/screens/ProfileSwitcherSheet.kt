@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,12 +58,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountEntity
 import com.example.data.local.FinanceProfileEntity
 import com.example.data.local.TransactionEntity
 import com.example.domain.CurrencyUtil
 import com.example.i18n.LocalStrings
+import com.example.ui.components.RoyalThemeModeSelector
+import com.example.ui.theme.LocalMidnightRoyalColors
+import com.example.ui.theme.ThemeMode
 
 fun profileIconForKey(key: String): ImageVector = when (key) {
     "farm" -> Icons.Default.Agriculture
@@ -80,6 +86,9 @@ fun ProfileSwitcherSheet(
     allUserAccounts: List<AccountEntity>,
     allUserTransactions: List<TransactionEntity>,
     currencyCode: String,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    isBn: Boolean = false,
+    onThemeChange: ((ThemeMode) -> Unit)? = null,
     onSelectProfile: (Long) -> Unit,
     onCreateProfile: (name: String, iconKey: String, colorHex: Long, desc: String) -> Unit,
     onUpdateProfile: (FinanceProfileEntity) -> Unit,
@@ -87,9 +96,11 @@ fun ProfileSwitcherSheet(
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val royal = LocalMidnightRoyalColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var editingProfile by remember { mutableStateOf<FinanceProfileEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingDeleteProfile by remember { mutableStateOf<FinanceProfileEntity?>(null) }
 
     val balanceByProfile = remember(allUserAccounts) {
         allUserAccounts.groupBy { it.profileId }.mapValues { (_, list) -> list.sumOf { it.balance } }
@@ -100,11 +111,14 @@ fun ProfileSwitcherSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = royal.bgSecondary,
+        contentColor = royal.textPrimary,
         sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -134,13 +148,17 @@ fun ProfileSwitcherSheet(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.createProfile)
+                    Text(
+                        text = strings.createProfile,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.height(340.dp)
+                modifier = Modifier.heightIn(max = 320.dp)
             ) {
                 items(profiles, key = { it.id }) { profile ->
                     val isSelected = profile.id == activeProfileId
@@ -187,7 +205,10 @@ fun ProfileSwitcherSheet(
                                     Text(
                                         text = profile.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (isSelected) {
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -202,13 +223,17 @@ fun ProfileSwitcherSheet(
                                 Text(
                                     text = "${CurrencyUtil.format(netBal, currencyCode)} • $txCount ${strings.transactions}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (profile.description.isNotBlank()) {
                                     Text(
                                         text = profile.description,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -219,7 +244,7 @@ fun ProfileSwitcherSheet(
                                 Icon(Icons.Default.Edit, contentDescription = strings.editProfile)
                             }
                             if (profiles.size > 1) {
-                                IconButton(onClick = { onDeleteProfile(profile.id) }) {
+                                IconButton(onClick = { pendingDeleteProfile = profile }) {
                                     Icon(
                                         Icons.Default.DeleteOutline,
                                         contentDescription = strings.deleteProfile,
@@ -229,6 +254,21 @@ fun ProfileSwitcherSheet(
                             }
                         }
                     }
+                }
+            }
+            if (onThemeChange != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (isBn) "অ্যাপ থিম (ডার্ক / লাইট)" else "Appearance (Dark / Light)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = royal.textPrimary
+                    )
+                    RoyalThemeModeSelector(
+                        currentMode = themeMode,
+                        onSelectMode = onThemeChange,
+                        isBn = isBn
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -325,6 +365,38 @@ fun ProfileSwitcherSheet(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    pendingDeleteProfile?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteProfile = null },
+            title = { Text("${strings.deleteProfile}: ${toDelete.name}") },
+            text = {
+                Text(
+                    if (isBn) {
+                        "\"${toDelete.name}\" প্রোফাইলটি মুছে ফেললে এই প্রোফাইলের সব অ্যাকাউন্ট, লেনদেন, বাজেট, গোল, লোন ও নোট চিরতরে মুছে যাবে। অন্য প্রোফাইলের হিসাব সম্পূর্ণ নিরাপদ থাকবে।"
+                    } else {
+                        "Deleting \"${toDelete.name}\" will permanently remove all accounts, transactions, budgets, goals, loans, and financial notes inside this profile. Other profiles remain completely unaffected."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProfile(toDelete.id)
+                        pendingDeleteProfile = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_profile_btn")
+                ) {
+                    Text(strings.delete)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteProfile = null }) {
+                    Text(strings.cancel)
+                }
             }
         )
     }

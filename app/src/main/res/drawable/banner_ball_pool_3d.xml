@@ -1,0 +1,123 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+
+    <!-- Luxury Dark Mahogany Frame -->
+    <path android:pathData="M0,0 H320 V160 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="160"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF2A1208" android:offset="0.0" />
+                <item android:color="#FF5C2812" android:offset="0.5" />
+                <item android:color="#FF1E0C05" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Gold Trim Frame -->
+    <path
+        android:pathData="M10,10 H310 V150 H10 Z"
+        android:strokeColor="#FFF5C451"
+        android:strokeWidth="2.5" />
+
+    <!-- Tournament Emerald Baize Felt -->
+    <path android:pathData="M14,14 H306 V146 H14 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="160"
+                android:centerY="80"
+                android:gradientRadius="170"
+                android:type="radial">
+                <item android:color="#FF10B981" android:offset="0.0" />
+                <item android:color="#FF047857" android:offset="0.55" />
+                <item android:color="#FF023E2E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Baulk Head String & Center Spot -->
+    <path
+        android:pathData="M86,18 V142"
+        android:strokeAlpha="0.32"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5" />
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M214,80 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+
+    <!-- 6 Gold-Rimmed Pockets -->
+    <path android:fillColor="#FFD97706" android:pathData="M16,16 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M16,16 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+
+    <path android:fillColor="#FFD97706" android:pathData="M160,12 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M160,12 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" />
+
+    <path android:fillColor="#FFD97706" android:pathData="M304,16 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M304,16 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+
+    <path android:fillColor="#FFD97706" android:pathData="M16,144 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M16,144 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+
+    <path android:fillColor="#FFD97706" android:pathData="M160,148 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M160,148 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" />
+
+    <path android:fillColor="#FFD97706" android:pathData="M304,144 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path android:fillColor="#FF09090B" android:pathData="M304,144 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+
+    <!-- Cue Stick Aiming From Left -->
+    <path
+        android:pathData="M24,104 L96,86"
+        android:strokeColor="#FF3F1D0B"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5" />
+    <path
+        android:pathData="M24,104 L96,86"
+        android:strokeColor="#FFEAB308"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+    <path
+        android:pathData="M88,88 L97,85.8"
+        android:strokeColor="#FF38BDF8"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.8" />
+
+    <!-- Aim Laser -->
+    <path
+        android:pathData="M116,80 L194,80"
+        android:strokeAlpha="0.65"
+        android:strokeColor="#FFFEF08A"
+        android:strokeWidth="1.6" />
+
+    <!-- White Cue Ball -->
+    <path android:fillColor="#55000000" android:pathData="M114,83 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FFF8FAFC" android:pathData="M112,80 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M108,76 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Racked Pool Balls on Right -->
+    <!-- Yellow 1 -->
+    <path android:fillColor="#FFEF4444" android:pathData="M204,80 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FFFACC15" android:pathData="M224,68 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FF2563EB" android:pathData="M224,92 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <!-- Purple 4 & Orange 5 -->
+    <path android:fillColor="#FF9333EA" android:pathData="M244,56 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FFF97316" android:pathData="M244,104 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+
+    <!-- Hero Center 8-Ball -->
+    <path android:fillColor="#66000000" android:pathData="M246,83 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0" />
+    <path android:fillColor="#FF0F172A" android:pathData="M244,80 m-12.5,0 a12.5,12.5 0 1,0 25,0 a12.5,12.5 0 1,0 -25,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M244,80 m-5.8,0 a5.8,5.8 0 1,0 11.6,0 a5.8,5.8 0 1,0 -11.6,0" />
+    <!-- Crisp "8" inside white circle -->
+    <path
+        android:pathData="M244,77.6 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M244,82 a2.2,2.2 0 1,0 0.01,0"
+        android:strokeColor="#FF0F172A"
+        android:strokeWidth="1.5" />
+    <!-- Specular shine -->
+    <path android:fillColor="#66FFFFFF" android:pathData="M239,74 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

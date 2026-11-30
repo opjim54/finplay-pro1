@@ -187,7 +187,7 @@
         },
         "gameType": {
           "type": "string",
-          "enum": ["LUDO", "CHESS", "SHOLO_GUTI", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND"],
+          "enum": ["LUDO", "CHESS", "SHOLO_GUTI", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "CONNECT_FOUR", "BALL_POOL", "STRIKE_ARENA", "CAR_RACING"],
           "description": "Game type hosted in this room."
         },
         "hostUid": {
@@ -209,7 +209,7 @@
         "memberUids": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Array of participant UIDs ([hostUid] while waiting, [hostUid, guestUid] while playing)."
+          "description": "Array of participant UIDs capped per game (WAR_LAND: 20, STRIKE_ARENA/CAR_RACING: 6, LUDO: 5, SNAKES_LADDERS/FRUIT_SLASH: 4, 1v1 games: 2)."
         },
         "publicRoom": {
           "type": "boolean",
@@ -595,6 +595,162 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Real-time Firestore-synced user profile root document enforcing per-profile workspace segregation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the profile owner." },
+        "profileId": { "type": "integer", "description": "Stable numeric profile identifier matching docId 'p_{profileId}'." },
+        "name": { "type": "string", "description": "Display name of the profile." },
+        "iconKey": { "type": "string", "description": "Icon identifier for the profile." },
+        "colorHex": { "type": "integer", "description": "ARGB color value for the profile accent." },
+        "description": { "type": "string", "description": "Optional profile description." },
+        "isDefault": { "type": "boolean", "description": "Whether this is the default primary profile." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "name", "iconKey", "colorHex", "description", "isDefault", "createdAt", "updatedAt"]
+    },
+    "ProfileNoteDoc": {
+      "title": "ProfileNoteDoc",
+      "description": "Real-time Firestore-synced note strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "noteId": { "type": "integer" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "isPinned": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "isTrashed": { "type": "boolean" },
+        "tagsCsv": { "type": "string" },
+        "checklistJson": { "type": "string" },
+        "reminderAt": { "type": "integer" },
+        "noteFormat": { "type": "string" },
+        "blocksJson": { "type": "string" },
+        "attachmentsJson": { "type": "string" },
+        "urlLink": { "type": "string" },
+        "isFavorite": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "versionCount": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "noteId", "title", "content", "colorHex", "isPinned", "isArchived", "isTrashed", "tagsCsv", "checklistJson", "noteFormat", "blocksJson", "attachmentsJson", "urlLink", "isFavorite", "isLocked", "versionCount", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ProfileTaskListDoc": {
+      "title": "ProfileTaskListDoc",
+      "description": "Real-time Firestore-synced task list strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "listId": { "type": "integer" },
+        "name": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "isSystemDefault": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "listId", "name", "colorHex", "isSystemDefault", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ProfileTaskItemDoc": {
+      "title": "ProfileTaskItemDoc",
+      "description": "Real-time Firestore-synced task item strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "taskId": { "type": "integer" },
+        "listId": { "type": "integer" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "categoryLabel": { "type": "string" },
+        "dueAt": { "type": "integer" },
+        "reminderAt": { "type": "integer" },
+        "repeatRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM"] },
+        "subtasksJson": { "type": "string" },
+        "isCompleted": { "type": "boolean" },
+        "completedAt": { "type": "integer" },
+        "isStarred": { "type": "boolean" },
+        "manualOrder": { "type": "integer" },
+        "repeatInterval": { "type": "integer" },
+        "repeatUnit": { "type": "string" },
+        "repeatUntilAt": { "type": "integer" },
+        "repeatRemainingCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "taskId", "listId", "title", "description", "priority", "categoryLabel", "repeatRule", "subtasksJson", "isCompleted", "isStarred", "manualOrder", "repeatInterval", "repeatUnit", "createdAt", "updatedAt"]
+    },
+    "GlobalUpdateConfigDoc": {
+      "title": "GlobalUpdateConfigDoc",
+      "description": "Central Admin-managed In-App Update URL configuration fetched globally by every FinPlay Pro client on app launch.",
+      "type": "object",
+      "properties": {
+        "apkDownloadUrl": { "type": "string", "description": "Authoritative HTTPS APK download URL (default: https://jtblion.top/app/app.apk)." },
+        "versionCheckUrl": { "type": "string", "description": "Authoritative HTTPS version.json check URL (default: https://jtblion.top/app/version.json)." },
+        "updatedByEmail": { "type": "string", "description": "Email of the verified Admin who last published this configuration." },
+        "updatedByUid": { "type": "string", "description": "Firebase Auth UID of the verified Admin." },
+        "configVersion": { "type": "integer", "description": "Monotonically increasing configuration revision counter." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apkDownloadUrl", "versionCheckUrl", "updatedByEmail", "updatedByUid", "configVersion", "createdAt", "updatedAt"]
+    },
+    "UpdateConfigHistoryDoc": {
+      "title": "UpdateConfigHistoryDoc",
+      "description": "Append-only Admin audit trail recording every change to the global APK Download URL and Version Check URL.",
+      "type": "object",
+      "properties": {
+        "apkDownloadUrl": { "type": "string" },
+        "versionCheckUrl": { "type": "string" },
+        "previousApkDownloadUrl": { "type": "string" },
+        "previousVersionCheckUrl": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "configVersion": { "type": "integer" },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apkDownloadUrl", "versionCheckUrl", "previousApkDownloadUrl", "previousVersionCheckUrl", "adminEmail", "adminUid", "configVersion", "changedAt"]
+    },
+    "GlobalPaymentSettingsDoc": {
+      "title": "GlobalPaymentSettingsDoc",
+      "description": "Global Admin-managed PipraPay Auto/Manual deposit mode toggle and PipraPay HTTPS base URL (zero API secrets stored).",
+      "type": "object",
+      "properties": {
+        "autoDepositEnabled": { "type": "boolean", "description": "True to use PipraPay Instant Auto-Deposit, false for Manual Approval." },
+        "pipraPayBaseUrl": { "type": "string", "description": "HTTPS base URL of the self-hosted PipraPay panel (default: https://payment.jtblion.top)." },
+        "currency": { "type": "string", "description": "ISO currency code (default: BDT)." },
+        "updatedByEmail": { "type": "string", "description": "Email of the verified Admin who last updated payment mode." },
+        "updatedByUid": { "type": "string", "description": "Firebase Auth UID of the verified Admin." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoDepositEnabled", "pipraPayBaseUrl", "currency", "updatedByEmail", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "PipraPayDepositReceiptDoc": {
+      "title": "PipraPayDepositReceiptDoc",
+      "description": "Immutable create-once idempotency receipt keyed by PipraPay pp_id preventing duplicate wallet credits across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ppId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["CREDITED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ppId", "orderId", "amount", "paymentMethod", "transactionId", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -651,6 +807,48 @@
         "$ref": "#/entities/TournamentLeaderboardEntry"
       },
       "description": "Real-time Top 10 Tournament Leaderboard ranked by matchPoints descending."
+    },
+    "/users/{userId}/profiles/{profileDocId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileDoc"
+      },
+      "description": "Per-user real-time synced profiles (profileDocId == 'p_{profileId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/notes/{noteDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileNoteDoc"
+      },
+      "description": "Profile-segregated real-time synced notes (noteDocId == 'n_{noteId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/task_lists/{listDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileTaskListDoc"
+      },
+      "description": "Profile-segregated real-time synced task lists (listDocId == 'l_{listId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/task_items/{taskDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileTaskItemDoc"
+      },
+      "description": "Profile-segregated real-time synced task items (taskDocId == 't_{taskId}')."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/GlobalUpdateConfigDoc"
+      },
+      "description": "Global Admin-managed app configuration (update_settings publicly readable on launch; strictly Admin-writable)."
+    },
+    "/app_config/{configId}/history/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/UpdateConfigHistoryDoc"
+      },
+      "description": "Immutable Admin-only audit history of global update URL changes."
+    },
+    "/users/{userId}/piprapay_deposits/{ppId}": {
+      "schema": {
+        "$ref": "#/entities/PipraPayDepositReceiptDoc"
+      },
+      "description": "Immutable create-once per-user PipraPay idempotency receipt keyed by pp_id."
     }
   }
 }

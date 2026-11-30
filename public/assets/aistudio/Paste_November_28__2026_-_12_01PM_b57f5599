@@ -1,0 +1,1511 @@
+# FINPLAY STRIKE ARENA — COMPLETE 2D ONLINE MULTIPLAYER JETPACK SHOOTING GAME
+
+Act as a senior professional game developer, 2D game engine architect, multiplayer networking engineer, character animator, UI/UX designer, sound designer, physics engineer, and backend developer.
+
+I want you to develop a complete, professional-quality 2D multiplayer shooting game inside my existing FinPlay Pro application.
+
+The game should take inspiration from the gameplay mechanics and overall genre of Mini Militia (Doodle Army 2), but it must have its own original branding, character designs, weapons, maps, animations, user interface, sound effects, and visual identity.
+
+**This is not a basic shooting-game prototype. I want a complete, polished, fully playable online multiplayer shooting game with realistic-feeling 2D physics, smooth character animations, responsive controls, premium graphics, and integrated voice chat.**
+
+Working game name: **FinPlay Strike Arena**
+
+Do not create a separate unrelated application. Integrate the game into my existing FinPlay Pro Game Arena.
+
+---
+
+# 1. FIRST: DEEP EXISTING PROJECT INSPECTION
+
+Before implementing anything, deeply inspect my existing FinPlay Pro application.
+
+Inspect:
+
+- Complete application architecture.
+- Frontend framework.
+- Backend framework.
+- Database.
+- Authentication system.
+- Existing user profiles.
+- Game Arena structure.
+- Existing game modules.
+- Existing multiplayer infrastructure.
+- Existing wallet and tournament systems.
+- Existing notification system.
+- Existing audio libraries.
+- Existing assets and resources.
+- Existing Android configurations, if applicable.
+
+Understand how games are currently integrated into the application.
+
+Important requirements:
+
+- Add the new game as a separate game inside Game Arena.
+- Reuse existing authentication and user profiles.
+- Reuse existing friends and invitation systems where compatible.
+- Integrate existing tournament and wallet functionality where appropriate.
+- Do not damage existing games or application features.
+- Do not unnecessarily rewrite the entire application.
+- Choose a rendering and game-engine approach compatible with the existing project.
+- If a dedicated 2D game engine or rendering layer is needed, select the most appropriate option after inspecting the existing technology.
+
+Do not deliver only a static HTML interface, screenshot, or visual prototype.
+
+Implement an actual playable game.
+
+# 2. GAME VISUAL STYLE & GRAPHICS
+
+I want a beautiful 2D side-scrolling multiplayer battlefield shooter.
+
+### Visual Direction
+
+Use a polished cartoon military-action art style with:
+
+- Detailed 2D characters.
+- Smooth skeletal or sprite-based animations.
+- Attractive environments.
+- Layered backgrounds.
+- Realistic-feeling weapon effects.
+- Detailed explosions.
+- Jetpack flame and smoke effects.
+- Bullet trails.
+- Muzzle flashes.
+- Grenade effects.
+- Health and power-up effects.
+- Professional game UI.
+- Attractive lighting and atmospheric effects.
+
+Use a consistent visual style throughout the game.
+
+Characters should have expressive faces, detailed clothing, helmets, military outfits, accessories, and recognizable silhouettes.
+
+Make the game visually attractive on modern high-resolution mobile screens.
+
+**Do not use generic, ugly, low-quality, randomly assembled character models or backgrounds.**
+
+Create original game assets or acquire properly licensed assets.
+
+---
+
+# 3. CHARACTER SYSTEM — COMPLETE CHARACTER CUSTOMIZATION
+
+Build a complete player character system.
+
+Each player must have their own character identity.
+
+### Character Appearance
+
+Allow users to customize:
+
+- Face.
+- Skin tone.
+- Head shape.
+- Hair.
+- Helmet.
+- Head accessories.
+- Body outfit.
+- Military uniform.
+- Vest.
+- Gloves.
+- Shoes.
+- Backpack.
+- Belt.
+- Bandolier.
+- Glasses.
+- Additional cosmetic accessories.
+
+Include multiple original outfit designs.
+
+Allow players to preview their characters before selecting them.
+
+### Character Animations
+
+Every character must have properly working animations:
+
+1. Idle.
+2. Walking.
+3. Running.
+4. Turning.
+5. Jumping.
+6. Falling.
+7. Landing.
+8. Crouching.
+9. Jetpack activation.
+10. Jetpack hovering.
+11. Jetpack flying upward.
+12. Jetpack flying downward.
+13. Aiming.
+14. Shooting.
+15. Recoil.
+16. Reloading.
+17. Grenade throwing.
+18. Weapon switching.
+19. Taking damage.
+20. Death.
+21. Respawning.
+22. Victory.
+23. Defeat.
+
+Ensure smooth transitions between all animation states.
+
+Prevent incorrect animation looping, character sliding, unnatural movement, and sudden animation snapping.
+
+Character movement and weapon animations must remain synchronized.
+
+### Character Equipment
+
+Display equipped weapons and visible equipment correctly.
+
+Weapons must attach properly to character hands.
+
+Character appearance must update consistently in the lobby and in multiplayer matches.
+
+### Player Identity
+
+Display:
+
+- Profile picture.
+- Username.
+- Player ID.
+- Level.
+- Rank.
+- Selected character.
+- Equipped cosmetic items.
+
+---
+
+# 4. ADVANCED MOVEMENT SYSTEM — JETPACK PHYSICS
+
+Jetpack movement is one of the most important gameplay mechanics.
+
+Implement a complete movement system.
+
+### Movement Controls
+
+- Left and right movement.
+- Horizontal acceleration.
+- Deceleration.
+- Running.
+- Jumping.
+- Falling.
+- Crouching.
+- Jetpack thrust.
+- Mid-air directional movement.
+- Hovering.
+- Controlled descent.
+- Landing.
+
+### Jetpack Mechanics
+
+Implement a dedicated Jetpack button.
+
+When the player presses and holds it:
+
+- Apply upward thrust.
+- Play the jetpack animation.
+- Show flame and particle effects.
+- Play jetpack sound.
+- Consume jetpack fuel gradually.
+
+When released:
+
+- Stop active thrust.
+- Allow gravity to affect the character.
+- Transition into falling or hovering according to the physics system.
+
+Include:
+
+- Jetpack fuel capacity.
+- Fuel consumption.
+- Fuel recovery.
+- Visual fuel indicator.
+- Fuel exhaustion.
+- Balanced thrust strength.
+
+Make the movement smooth and responsive.
+
+Avoid unrealistic acceleration, uncontrollable flying, and excessive movement speed.
+
+### Physics
+
+Implement proper:
+
+- Gravity.
+- Velocity.
+- Acceleration.
+- Friction.
+- Collision.
+- Platform detection.
+- Ground detection.
+- Wall collision.
+- Air movement.
+- Knockback.
+- Explosion force.
+- Character hit reactions.
+
+Use appropriate physics update rates.
+
+All movement must work consistently in both offline and online gameplay.
+
+---
+
+# 5. CUSTOM GAMEPLAY HUD — ADVANCED BUTTON SYSTEM
+
+Create a professional mobile gameplay HUD with fully customizable controls.
+
+This is extremely important.
+
+### Default HUD Layout
+
+**Left Side:**
+
+- Movement joystick.
+- Directional movement.
+
+**Right Side:**
+
+- Aim joystick.
+- Fire button.
+- Jetpack button.
+- Grenade button.
+- Reload button.
+- Weapon switch button.
+- Melee button.
+- Zoom / Scope button, where supported.
+
+**Top HUD:**
+
+- Health bar.
+- Armor / Shield indicator.
+- Player status.
+- Match timer.
+- Kill count.
+- Team score.
+- Current weapon.
+- Ammo count.
+- Grenade count.
+- Jetpack fuel.
+
+### Advanced Custom HUD Editor
+
+Players must be able to customize their entire control layout.
+
+Implement a dedicated HUD Customization section in Settings.
+
+Allow users to:
+
+- Drag individual buttons.
+- Change button positions.
+- Resize buttons.
+- Increase or decrease button opacity.
+- Change button visibility.
+- Completely hide unnecessary buttons.
+- Restore hidden buttons.
+- Reset all controls to default.
+- Save custom control layouts.
+- Create multiple HUD profiles.
+- Switch between saved layouts.
+- Select left-handed or right-handed controls.
+
+The editor must provide a live HUD preview.
+
+Use safe screen boundaries so that buttons cannot accidentally disappear outside the display.
+
+Important:
+
+- Keep essential controls accessible.
+- Provide an option to restore defaults.
+- Save each player's preferences independently.
+- Preserve settings after restarting the application.
+
+### Input Responsiveness
+
+- Support simultaneous multi-touch input.
+- Allow movement and aiming simultaneously.
+- Allow jetpack activation while aiming or shooting.
+- Prevent buttons from blocking the movement joystick.
+- Prevent accidental repeated actions.
+- Optimize input latency.
+
+Support touch controls first, and add keyboard/gamepad support where appropriate to the existing platform.
+
+---
+
+# 6. COMPLETE WEAPON SYSTEM
+
+Create a professional weapon arsenal.
+
+Use original weapon models and artwork.
+
+### Weapon Categories
+
+**Handguns**
+- Semi-automatic pistol.
+- Heavy pistol.
+- Dual pistols.
+
+**Submachine Guns**
+- Compact SMG.
+- Tactical SMG.
+- High-fire-rate SMG.
+
+**Assault Rifles**
+- Standard assault rifle.
+- Tactical rifle.
+- Heavy assault rifle.
+
+**Shotguns**
+- Pump shotgun.
+- Automatic shotgun.
+
+**Sniper Weapons**
+- Bolt-action sniper.
+- Semi-automatic sniper.
+
+**Heavy Weapons**
+- Light machine gun.
+- Rocket launcher.
+- Energy weapon.
+
+**Special Weapons**
+- Flamethrower-style weapon.
+- Experimental futuristic weapon.
+
+**Melee Weapons**
+- Combat knife.
+- Other suitable melee equipment.
+
+**Throwable Weapons**
+- Standard grenade.
+- Explosive grenade.
+- Other balanced tactical throwable items.
+
+### Weapon Statistics
+
+Every weapon must have proper attributes:
+
+- Damage.
+- Fire rate.
+- Accuracy.
+- Range.
+- Magazine size.
+- Reload duration.
+- Recoil.
+- Bullet speed.
+- Spread.
+- Weapon weight or handling.
+- Critical-hit behavior, where appropriate.
+
+Each weapon must have a distinct gameplay identity.
+
+Do not make every gun shoot and behave identically.
+
+### Weapon Gameplay
+
+Implement:
+
+- Shooting.
+- Continuous firing.
+- Burst firing where applicable.
+- Reloading.
+- Ammo tracking.
+- Weapon switching.
+- Weapon pickup.
+- Weapon dropping, if enabled.
+- Weapon recoil.
+- Muzzle flash.
+- Bullet travel.
+- Hit detection.
+- Damage calculation.
+- Reload animations.
+
+Include suitable sounds and effects for every weapon.
+
+### Weapon Balance
+
+No single weapon should dominate every gameplay situation.
+
+Balance weapons based on damage, fire rate, reload speed, accuracy, and range.
+
+All gameplay calculations must use validated match state.
+
+---
+
+# 7. PICKUP & POWER-UP SYSTEM
+
+Create an item and power-up system throughout the maps.
+
+Include:
+
+- Health packs.
+- Ammunition.
+- Grenades.
+- Armor or shields.
+- Weapon pickups.
+- Temporary movement boosts.
+- Temporary damage modifiers, if balanced.
+
+Requirements:
+
+- Items must spawn at defined map locations.
+- Players must be able to collect items correctly.
+- Items must disappear or update their state when collected.
+- Multiplayer participants must see the same pickup state.
+- Respawn timing must be controlled by the match system.
+- Prevent multiple players from collecting the same item simultaneously.
+
+Display appropriate pickup notifications and sounds.
+
+---
+
+# 8. GRENADE & EXPLOSION SYSTEM
+
+Implement a proper grenade mechanic.
+
+- Dedicated grenade HUD button.
+- Grenade throwing animation.
+- Throw direction.
+- Throw force.
+- Gravity and bounce.
+- Fuse timer.
+- Explosion radius.
+- Area damage.
+- Knockback.
+- Explosion particles.
+- Screen shake.
+- Explosion sound.
+- Smoke and debris.
+
+Ensure that explosion effects and damage are synchronized across multiplayer clients.
+
+Prevent damage from being applied multiple times for one explosion.
+
+---
+
+# 9. COMPLETE MAP DESIGN & ENVIRONMENTS
+
+Create multiple original 2D side-scrolling battle maps.
+
+I want detailed environments with carefully designed platforms and gameplay routes.
+
+### Map Themes
+
+**1. Jungle Battlefield**
+- Trees.
+- Rocky platforms.
+- Military structures.
+- Natural terrain.
+- Hidden paths.
+
+**2. Military Outpost**
+- Watchtowers.
+- Military buildings.
+- Metal platforms.
+- Defensive structures.
+
+**3. Desert Base**
+- Sand dunes.
+- Rock formations.
+- Abandoned military structures.
+
+**4. Snow Battlefield**
+- Snow-covered terrain.
+- Icy platforms.
+- Frozen structures.
+
+**5. Underground Cave**
+- Rocky tunnels.
+- Vertical passages.
+- Uneven terrain.
+
+**6. Industrial City**
+- Factories.
+- Warehouses.
+- Rooftops.
+- Metal bridges.
+
+**7. Futuristic Arena**
+- Sci-fi buildings.
+- Glowing platforms.
+- Energy structures.
+
+### Map Requirements
+
+Each map must include:
+
+- Multiple movement paths.
+- Different heights.
+- Platforms.
+- Vertical and horizontal routes.
+- Tactical cover.
+- Safe spawn locations.
+- Weapon pickup locations.
+- Health pickup locations.
+- Grenade opportunities.
+- Balanced combat zones.
+
+Do not make flat, boring maps with no meaningful vertical movement.
+
+Jetpack movement must be important to map navigation.
+
+### Map Optimization
+
+- Use optimized sprite atlases.
+- Use layered parallax backgrounds.
+- Avoid unnecessary draw calls.
+- Optimize collision shapes.
+- Avoid expensive physics on static objects.
+- Load only required assets.
+- Maintain smooth performance.
+
+Each map must be tested for spawn fairness, accessibility, and collision errors.
+
+---
+
+# 10. GAME MODES
+
+Implement a complete game mode selection screen.
+
+### A. Free For All / Deathmatch
+
+- Every player fights independently.
+- Each kill increases the player's score.
+- Match ends when the timer expires or the kill limit is reached.
+- Display the final leaderboard.
+- Determine the winner correctly.
+
+### B. Team Deathmatch
+
+- Red Team.
+- Blue Team.
+- Team-based spawning.
+- Team score.
+- Individual kill count.
+- Assists.
+- Team victory.
+
+### C. Practice Mode
+
+Allow players to practice:
+
+- Movement.
+- Jetpack control.
+- Aiming.
+- Shooting.
+- Grenade throwing.
+- Weapon switching.
+
+### D. Offline Survival
+
+- Fight waves of AI-controlled enemies.
+- Gradually increase difficulty.
+- Spawn different enemy types.
+- Earn score for eliminations.
+- Include a final survival result.
+
+### E. Private Custom Match
+
+- Create private rooms.
+- Invite friends.
+- Join using a room code.
+- Configure match settings.
+- Select a map.
+- Select game mode.
+- Set player limits.
+- Set match duration.
+- Set kill limits.
+- Start the match.
+
+### F. Online Multiplayer
+
+- Automatic matchmaking.
+- Quick Match.
+- Public Rooms.
+- Private Rooms.
+- Friends Match.
+- Team Match.
+
+### G. Ranked Match
+
+Where the existing backend supports it:
+
+- Rank progression.
+- Matchmaking based on skill.
+- Match result validation.
+- Leaderboards.
+- Seasonal rankings.
+
+---
+
+# 11. ONLINE MULTIPLAYER & FRIEND SYSTEM
+
+Implement real-time online multiplayer.
+
+Do not simulate multiplayer with local fake characters or decorative player cards.
+
+### Match Lobby
+
+Display:
+
+- Room name.
+- Room ID.
+- Selected map.
+- Selected game mode.
+- Joined players.
+- Player profile pictures.
+- Usernames.
+- Player level.
+- Team assignment.
+- Ready status.
+- Connection status.
+
+### Friends
+
+Integrate with the existing FinPlay Pro friend system where possible.
+
+Allow:
+
+- Searching players by username or player ID.
+- Sending friend requests.
+- Accepting or rejecting requests.
+- Seeing online friends.
+- Inviting friends.
+- Joining friends' matches.
+- Viewing active match status.
+
+### Private Rooms
+
+- Generate unique room codes.
+- Allow room creation.
+- Allow joining by room code.
+- Allow friend invitations.
+- Support room ownership.
+- Allow host configuration.
+- Prevent unauthorized room access.
+- Handle player departure.
+- Reassign host if necessary.
+
+### Player Limits
+
+Use a configurable player limit.
+
+Start with up to 6 players per match for the initial implementation, unless the existing backend or platform requires a different safe limit.
+
+The limit must be configurable for future expansion.
+
+### Realtime Synchronization
+
+Synchronize:
+
+- Player position.
+- Movement.
+- Jetpack state.
+- Direction.
+- Aim angle.
+- Weapon state.
+- Shooting.
+- Bullet positions.
+- Grenade positions.
+- Health.
+- Damage.
+- Death.
+- Respawn.
+- Pickups.
+- Team score.
+- Match timer.
+- Match results.
+
+Ensure every participant sees the same authoritative gameplay state.
+
+---
+
+# 12. ADVANCED VOICE CHAT SYSTEM
+
+**I specifically want a real-time voice chat feature inside the game.**
+
+Do not implement voice chat as just a decorative microphone button.
+
+Implement a proper low-latency multiplayer voice communication system.
+
+### Voice Chat Options
+
+Support:
+
+1. All Players Voice Chat.
+2. Team Voice Chat.
+3. Party / Friend Voice Chat.
+4. Push-to-Talk.
+5. Continuous Voice Mode, where enabled.
+
+### Voice HUD Buttons
+
+Add:
+
+- Microphone ON/OFF.
+- Speaker ON/OFF.
+- Push-to-Talk.
+- Voice Chat Settings.
+- Mute Individual Player.
+
+### Voice Participant UI
+
+Display:
+
+- Player profile picture.
+- Username.
+- Microphone status.
+- Voice activity indicator.
+- Muted status.
+
+Highlight the player currently speaking.
+
+### Voice Chat Functionality
+
+- Join the voice room when the match starts.
+- Connect only authorized match participants.
+- Disconnect when the match ends or the player leaves.
+- Allow users to mute themselves.
+- Allow users to mute individual participants.
+- Allow team-only audio communication.
+- Handle microphone permissions.
+- Handle speaker and audio-session management.
+- Handle interruptions and reconnections.
+- Prevent microphone feedback and excessive echo.
+- Support audio device changes where available.
+
+### Push-to-Talk
+
+When the player holds the microphone button:
+
+- Activate the microphone transmission.
+- Display a speaking indicator.
+- Send voice to the selected voice group.
+
+When the button is released:
+
+- Stop transmitting.
+- Return to the muted state if Push-to-Talk is configured that way.
+
+### Voice Chat Settings
+
+Provide:
+
+- Microphone volume.
+- Speaker volume.
+- Push-to-Talk enable/disable.
+- Team/all voice channel selection.
+- Individual player mute.
+- Voice permission status.
+
+### Voice Technology
+
+First inspect the existing application stack.
+
+Use an appropriate real-time WebRTC-based voice solution.
+
+Evaluate LiveKit for the existing platform when compatible.
+
+Useful official references:
+
+LiveKit Documentation:
+https://docs.livekit.io/transport/sdk-platforms/react-native/
+
+LiveKit SDK:
+https://github.com/livekit/client-sdk-react-native
+
+For React Native, use the supported native integration. For web or native Android, select the corresponding compatible SDK.
+
+Important:
+
+- Generate voice access tokens securely on the backend.
+- Never expose server API secrets in frontend code.
+- Restrict room access to authorized match participants.
+- Use appropriate encryption and transport security.
+- Do not record voice conversations by default.
+- Provide clear privacy and microphone controls.
+- Add mute, block, and report options.
+
+Voice communication should not interfere with the gameplay networking system.
+
+---
+
+# 13. CUSTOM SOUND DESIGN — ACTUAL DOWNLOADABLE AUDIO ASSETS
+
+**Sound quality is a major priority.**
+
+I do not want silent gameplay or random low-quality audio.
+
+Research available legal game audio libraries, select appropriate sounds, download the actual audio files, and integrate them into the project.
+
+Do not simply add online audio links to the game and stream them every time.
+
+Download and package properly licensed audio files locally.
+
+### Required Sound Effects
+
+**Character Sounds**
+- Walking.
+- Running.
+- Jumping.
+- Landing.
+- Jetpack ignition.
+- Jetpack continuous thrust.
+- Jetpack shutdown.
+- Taking damage.
+- Death.
+- Respawn.
+
+**Weapon Sounds**
+- Pistol firing.
+- SMG firing.
+- Assault rifle firing.
+- Shotgun firing.
+- Sniper firing.
+- Machine gun firing.
+- Rocket launcher firing.
+- Reloading.
+- Weapon switching.
+- Empty magazine.
+- Bullet impacts.
+- Bullet whizzing.
+
+**Grenade & Explosion Sounds**
+- Grenade throwing.
+- Grenade bounce.
+- Explosion.
+- Different explosion variations.
+- Debris.
+- Environmental destruction.
+
+**Environment Sounds**
+- Wind.
+- Jungle ambience.
+- Industrial ambience.
+- Underground ambience.
+- Snow/wind ambience.
+- Battlefield ambience.
+
+**UI Sounds**
+- Button clicks.
+- Menu selection.
+- Match start.
+- Match countdown.
+- Player eliminated.
+- Kill confirmation.
+- Victory.
+- Defeat.
+- New unlock.
+- Weapon pickup.
+- Health pickup.
+
+**Multiplayer Sounds**
+- Player joined.
+- Player left.
+- Friend invitation.
+- Match ready.
+- Match started.
+- Team notification.
+
+### Recommended Sound Asset Libraries
+
+Use these sources and inspect their actual sound files:
+
+**1. SFX Akalan — Large CC0 Sound Library**
+
+https://sfx.akalan.dev/
+
+Useful for:
+
+- Weapon-like effects.
+- Explosions.
+- Impacts.
+- Whooshes.
+- UI effects.
+- Footsteps.
+- Environmental sounds.
+- Voices.
+
+The library advertises commercial use under CC0 without requiring attribution. Still verify individual asset metadata before packaging.
+
+**2. Kenney Interface Sounds — CC0**
+
+https://kenney.nl/assets/interface-sounds
+
+Use for:
+- Buttons.
+- Menu navigation.
+- UI clicks.
+- Selection effects.
+- Confirmation sounds.
+
+**3. Kenney Impact Sounds — CC0**
+
+https://kenney.nl/assets/impact-sounds
+
+Use for:
+- Bullet impacts.
+- Character hits.
+- Collision effects.
+- Physical impacts.
+
+**4. Kenney Sci-Fi Sounds — CC0**
+
+https://kenney.nl/assets/sci-fi-sounds
+
+Use for:
+- Jetpack effects.
+- Futuristic weapons.
+- Energy weapons.
+- Sci-fi effects.
+
+**5. Meta Open Sound**
+
+https://github.com/facebookincubator/Meta-open-sound
+
+Contains game and VR sound effects and instrument samples.
+
+Important: The repository includes different license types. Check the exact license for each downloaded asset. Only use CC0 files without attribution, or properly credit CC-BY assets.
+
+### Sound Integration Requirements
+
+- Download appropriate files.
+- Preview sounds before selecting them.
+- Reject poor-quality or unsuitable sounds.
+- Use different variations to prevent repetitive audio.
+- Normalize sound levels.
+- Compress audio appropriately.
+- Use suitable audio formats supported by the game.
+- Implement sound pooling.
+- Prevent excessive simultaneous sound playback.
+- Optimize memory usage.
+
+### Advanced Audio Engine
+
+Implement:
+
+- Separate master volume.
+- Music volume.
+- Effects volume.
+- Weapon volume.
+- Voice chat volume.
+- Ambient audio volume.
+- Mute all.
+- Spatial audio where supported.
+- Appropriate volume attenuation by distance.
+- Audio priority management.
+
+For 2D gameplay, use left/right panning or distance-based attenuation to make nearby and distant combat sound different.
+
+Do not let repeated gunfire overwhelm all other audio.
+
+Maintain a professional sound mix.
+
+Create a `SOUND_ASSET_LICENSES.md` file containing the source URL, filename, license, attribution requirements, and usage notes for every external sound asset.
+
+Never use Mini Militia's copyrighted sound files or soundtrack.
+
+---
+
+# 14. CUSTOM GAME MENU & PREMIUM UI
+
+Create a professional gaming interface integrated with FinPlay Pro.
+
+### Game Home Screen
+
+Display:
+
+- Player profile.
+- Player level.
+- Rank.
+- Selected character.
+- Play Now.
+- Quick Match.
+- Custom Match.
+- Practice.
+- Survival.
+- Friends.
+- Armory.
+- Character Customization.
+- Game Settings.
+- Leaderboard.
+
+### Lobby UI
+
+Display:
+
+- Player list.
+- Team selection.
+- Map selection.
+- Selected match mode.
+- Room information.
+- Voice chat controls.
+- Ready button.
+- Start button for the host.
+
+### Match Result Screen
+
+After every match, show:
+
+- Winner.
+- Final team score.
+- Kills.
+- Deaths.
+- Assists.
+- Damage dealt.
+- Match duration.
+- MVP.
+- Player ranking.
+- Rewards.
+
+Include Replay or Play Again where supported.
+
+### Kill Feed
+
+During gameplay, show a compact kill feed with:
+
+- Attacking player.
+- Eliminated player.
+- Weapon used.
+- Team identification.
+
+### Leaderboard
+
+Provide:
+
+- Global leaderboard.
+- Friends leaderboard.
+- Weekly leaderboard.
+- Seasonal leaderboard.
+- Kill statistics.
+- Win statistics.
+- Player rank.
+
+All statistics must come from actual validated match results.
+
+---
+
+# 15. TOURNAMENT INTEGRATION WITH FINPLAY PRO
+
+Integrate the new shooter game with the existing Game Arena tournament infrastructure.
+
+When the player clicks Tournament:
+
+- Show available administrator-created tournament slots.
+- Display entry fee where applicable.
+- Display joined players.
+- Display available slots.
+- Display schedule.
+- Allow tournament registration.
+- Use the existing tournament wallet and registration system where compatible.
+
+Implement appropriate tournament formats such as:
+
+- 1v1.
+- 2v2.
+- Team competitions.
+- Free-for-all score tournaments.
+
+Ensure all results are validated.
+
+Do not award coins or tournament prizes based on unverified client-submitted scores.
+
+Reuse the existing trusted backend wallet functions.
+
+---
+
+# 16. MULTIPLAYER NETWORK ARCHITECTURE
+
+Build a reliable low-latency multiplayer system.
+
+Do not trust the client to determine authoritative match results.
+
+Use server-authoritative game-state validation wherever practical.
+
+Inspect the existing backend before selecting a framework.
+
+Evaluate these technologies if compatible:
+
+**Colyseus**
+https://docs.colyseus.io/
+
+**Nakama Authoritative Multiplayer**
+https://heroiclabs.com/docs/nakama/concepts/multiplayer/authoritative/
+
+Colyseus provides room management and synchronized authoritative game state. Nakama provides server-authoritative multiplayer with server-side validation and configurable match tick rates.
+
+Do not install both unnecessarily. Choose one appropriate architecture or reuse the existing multiplayer infrastructure.
+
+### Network Requirements
+
+- Match rooms.
+- Matchmaking.
+- Room codes.
+- Player authentication.
+- Server-authoritative position and combat validation.
+- State synchronization.
+- Client-side prediction.
+- Server reconciliation.
+- Interpolation.
+- Lag compensation where suitable.
+- Reconnection.
+- Disconnect handling.
+- Duplicate input prevention.
+- Match-result validation.
+- Anti-cheat checks.
+
+### Server Performance
+
+- Use an appropriate fixed simulation tick rate.
+- Avoid excessive network broadcasts.
+- Synchronize only necessary state changes.
+- Compress network payloads where appropriate.
+- Handle unstable mobile internet.
+- Optimize for high-latency connections.
+
+The game must remain responsive on normal mobile internet connections.
+
+---
+
+# 17. AI BOT SYSTEM
+
+Implement real AI opponents for offline gameplay.
+
+Bots must not be static characters or random movement scripts.
+
+They should:
+
+- Detect nearby opponents.
+- Move around the map.
+- Navigate platforms.
+- Use jetpacks.
+- Aim at targets.
+- Shoot appropriately.
+- Reload.
+- Collect weapons.
+- Collect health.
+- Throw grenades where suitable.
+- Avoid dangerous situations.
+- React to damage.
+- Respawn correctly.
+
+Provide:
+
+- Easy.
+- Medium.
+- Hard.
+
+Use appropriate AI difficulty parameters.
+
+Bots must follow the same basic movement and gameplay rules as real players.
+
+---
+
+# 18. MATCH FAIRNESS & ANTI-CHEAT
+
+Implement basic but effective anti-cheat mechanisms.
+
+Validate:
+
+- Movement speed.
+- Jetpack fuel.
+- Weapon ammunition.
+- Firing rate.
+- Reload time.
+- Damage.
+- Health.
+- Grenade usage.
+- Player death.
+- Respawn.
+- Match score.
+
+Do not trust arbitrary client-side kill events.
+
+Reject impossible movement and invalid combat actions on the authoritative server.
+
+Prevent duplicate rewards and match results.
+
+---
+
+# 19. PREMIUM GRAPHICS & GAME PERFORMANCE
+
+The game must run smoothly without noticeable lag.
+
+Optimize:
+
+- Sprite rendering.
+- Animation updates.
+- Particle systems.
+- Physics.
+- Collision detection.
+- Sound playback.
+- Network updates.
+- Memory allocation.
+- Asset loading.
+- Background effects.
+
+Use:
+
+- Sprite atlases.
+- Object pooling.
+- Efficient collision shapes.
+- Texture compression.
+- Lazy loading.
+- Appropriate frame rates.
+- Efficient particle management.
+
+Avoid:
+
+- Repeated object creation during gameplay.
+- Unnecessary rendering.
+- Excessive particle effects.
+- Unnecessary network requests.
+- Memory leaks.
+- Duplicated event listeners.
+
+Maintain a smooth and consistent frame rate on the supported device range.
+
+Do not destroy visual quality to achieve performance.
+
+---
+
+# 20. IMAGE & VISUAL REFERENCE LIBRARY
+
+Use these image references to understand the gameplay layout, character customization, armory, map selection, and HUD structure.
+
+These links are visual references only.
+
+Do not directly copy Mini Militia's protected logos, characters, UI artwork, weapons, or proprietary assets.
+
+Create original FinPlay Strike Arena artwork inspired by the general 2D multiplayer jetpack shooter genre.
+
+### Reference A — Main Gameplay & Battlefield HUD
+
+https://kotaku.com/igdb/image/upload/t_original/sc8eps.jpg
+
+Understand:
+
+- Character positioning.
+- Dual-stick controls.
+- Health bar.
+- Ammo display.
+- Grenade control.
+- Jetpack movement.
+- Multiplayer combat layout.
+
+### Reference B — Character Customization
+
+https://img.tapimg.net/market/images/9ded3904878cf02c9976c7251c72a6b6.png
+
+Understand:
+
+- Character preview.
+- Face customization.
+- Head accessories.
+- Body outfit.
+- Clothing categories.
+- Character equipment menu.
+
+### Reference C — Weapon Armory
+
+https://cdn.gamebezz.com/games/games/screenshot/mini-militia-doodle-army-2/mini-militia-doodle-army-2-screenshots-392325-gamebezz-com.jpg
+
+Understand:
+
+- Weapon categories.
+- Weapon cards.
+- Weapon statistics.
+- Unlock progression.
+- Arsenal interface.
+
+### Reference D — Map Selection
+
+https://imag.malavida.com/mvimgbig/download-fs/doodle-army-2-mini-militia-19221-3.jpg
+
+Understand:
+
+- Map cards.
+- Map selection.
+- Map preview.
+- Map difficulty and size indicators.
+
+### Reference E — Gameplay Controls & Settings
+
+https://cdn.xiaohei.com/games/action/2025-12-22/a244a24030f830c3c4a5cb36c79114d7.jpeg
+
+Understand:
+
+- Game settings layout.
+- Viewport controls.
+- Joystick settings.
+- Gameplay preferences.
+
+### Reference F — Custom Room Creation & Joining
+
+https://cdn.xiaohei.com/games/action/2025-12-22/eb5a4a0a5bcdb465e9179bd1c6f0d22c.jpeg
+
+Understand:
+
+- Create Room.
+- Join Room.
+- Private Match.
+- Friend Multiplayer.
+
+### Reference G — Alternative Battlefield View
+
+https://i.sooftcdn.com/screen/en/android/mini-militia-doodle-army-2-4.jpg
+
+Understand:
+
+- Jetpack movement.
+- Character positioning.
+- Cave environment.
+- Weapon combat.
+- Environmental platforms.
+
+### Reference H — Additional Gameplay HUD
+
+https://res.ldrescdn.com/faq/images/en/7761599d-098b-43d3-9560-337457d7eea1.jpg?x-oss-process=image%2Fformat%2Cwebp%2Fquality%2CQ_100%2Fresize%2Cw_1024
+
+Understand:
+
+- Touch-control positions.
+- Health and ammo.
+- Joystick arrangement.
+- Shooting controls.
+
+Analyze these references individually and use them to guide the original design.
+
+If any reference is unavailable, use the remaining references and create a consistent design based on the requirements.
+
+---
+
+# 21. FINAL DEEP TESTING
+
+After completing implementation, test the entire game.
+
+### Character Testing
+- Character movement.
+- Running and jumping.
+- Jetpack controls.
+- Landing.
+- Shooting animations.
+- Reloading.
+- Grenade throwing.
+- Taking damage.
+- Death and respawn.
+
+### Weapon Testing
+- All weapon types.
+- Firing mechanics.
+- Reload mechanics.
+- Ammo consumption.
+- Weapon switching.
+- Weapon pickup.
+- Hit detection.
+- Damage calculation.
+
+### HUD Testing
+- All buttons work.
+- Multiple buttons can be used simultaneously.
+- HUD customization works.
+- Opacity settings work.
+- Button positions save.
+- Hidden buttons can be restored.
+- Left-handed mode works.
+- Settings persist after restarting.
+
+### Multiplayer Testing
+- Create room.
+- Join room.
+- Invite friend.
+- Start match.
+- Synchronize movement.
+- Synchronize shooting.
+- Synchronize damage.
+- Synchronize death and respawn.
+- Handle disconnect.
+- Handle reconnection.
+- Verify match results.
+
+### Voice Chat Testing
+- Microphone permission.
+- Push-to-Talk.
+- Speaker mute.
+- Team voice.
+- Global voice.
+- Individual player mute.
+- Connection recovery.
+- Voice disconnection when leaving a match.
+
+### Sound Testing
+- Every required sound exists.
+- Every sound plays in the correct situation.
+- Sound levels are balanced.
+- No excessive repeated sounds.
+- No missing audio files.
+- Sound settings work correctly.
+
+### Performance Testing
+- Stable gameplay frame rate.
+- No unnecessary lag.
+- No serious stuttering.
+- Efficient memory use.
+- Network stability.
+- No major background resource leaks.
+
+Fix every discovered issue before declaring the game complete.
+
+---
+
+# 22. STRICT IMPLEMENTATION RULES
+
+1. Do not create only a prototype.
+2. Do not deliver only UI or static screens.
+3. Do not implement fake multiplayer.
+4. Do not implement fake voice chat.
+5. Do not use decorative buttons without actual functionality.
+6. Do not use placeholder characters in the final implementation.
+7. Do not use missing or randomly sourced sound files.
+8. Do not use copyrighted Mini Militia assets without authorization.
+9. Do not break the existing FinPlay Pro application.
+10. Reuse existing user authentication and profile information.
+11. Integrate existing Game Arena infrastructure wherever appropriate.
+12. Keep game state and wallet operations secure.
+13. Download and integrate actual licensed sound assets.
+14. Test every gameplay mechanic.
+15. Test multiplayer with multiple real clients or devices.
+16. Test voice chat with multiple real participants.
+17. Fix all compilation, runtime, and integration errors.
+18. Preserve existing application data.
+19. Document any external service configuration or credentials genuinely required.
+20. Never claim a feature is complete without verifying it.
+
+# FINAL OBJECTIVE
+
+Build **FinPlay Strike Arena** as a complete professional 2D online multiplayer jetpack shooting game inside my existing FinPlay Pro application.
+
+I want:
+
+- Premium 2D cartoon-style military characters.
+- Complete character customization.
+- Smooth movement and jetpack physics.
+- Professional dual-stick shooting controls.
+- Fully customizable HUD buttons.
+- A complete weapon arsenal.
+- Grenades and power-ups.
+- Multiple beautiful battle maps.
+- Free For All and Team Deathmatch.
+- Offline Survival and AI Bots.
+- Private rooms and friend invitations.
+- Real online multiplayer.
+- Real-time voice chat.
+- Push-to-Talk and Team Voice Chat.
+- Original high-quality sound effects.
+- Match history and leaderboards.
+- Tournament integration.
+- Smooth, optimized gameplay.
+
+The game must feel like a polished commercial multiplayer action game, not a basic mini-game.
+
+**Deeply inspect → Design → Build → Integrate → Implement → Optimize → Test → Fix → Verify.**
+
+Actually develop the working game inside my existing application. Do not stop after creating the visual interface.

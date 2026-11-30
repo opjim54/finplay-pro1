@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.GppGood
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -101,6 +101,15 @@ fun AdminEarningsTab(
     val totalCommission = remember(filtered) { filtered.sumOf { it.commissionAmount } }
     val totalGross = remember(filtered) { filtered.sumOf { it.grossPool } }
     val totalPrizes = remember(filtered) { filtered.sumOf { it.prizePaid } }
+    val vsBotCommission = remember(filtered) {
+        filtered.filter { it.sourceType == "VS_BOT_MATCH" }.sumOf { it.commissionAmount }
+    }
+    val pvpCommission = remember(filtered) {
+        filtered.filter { it.sourceType == "PVP_MATCH" || it.sourceType == "INBUILT_MATCH" }.sumOf { it.commissionAmount }
+    }
+    val esportsCommission = remember(filtered) {
+        filtered.filter { it.sourceType == "EXTERNAL_TOURNAMENT" }.sumOf { it.commissionAmount }
+    }
 
     val perGameBreakdown = remember(filtered) {
         filtered
@@ -176,7 +185,7 @@ fun AdminEarningsTab(
                                 color = Color.White
                             )
                             Text(
-                                text = "Auto-calculated from every Free Fire join & in-built tournament match",
+                                text = "Real-Player Entry Fees Only • Bot Entry ৳0 Strictly Excluded",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFDE68A)
                             )
@@ -195,9 +204,18 @@ fun AdminEarningsTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        EarningsMiniMetric("GROSS POOL", fmtTaka(totalGross), Color(0xFF38BDF8), Modifier.weight(1f))
+                        EarningsMiniMetric("REAL POOL", fmtTaka(totalGross), Color(0xFF38BDF8), Modifier.weight(1f))
                         EarningsMiniMetric("PRIZES PAID", fmtTaka(totalPrizes), Color(0xFF34D399), Modifier.weight(1f))
                         EarningsMiniMetric("ENTRIES", "${filtered.size}", Color(0xFFE879F9), Modifier.weight(1f))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EarningsMiniMetric("PVP (2 REAL)", fmtTaka(pvpCommission), Color(0xFF60A5FA), Modifier.weight(1f))
+                        EarningsMiniMetric("VS BOT (1 REAL)", fmtTaka(vsBotCommission), Color(0xFFFBBF24), Modifier.weight(1f))
+                        EarningsMiniMetric("ESPORTS", fmtTaka(esportsCommission), Color(0xFFF472B6), Modifier.weight(1f))
                     }
                 }
             }
@@ -220,7 +238,7 @@ fun AdminEarningsTab(
             item(key = "earnings_empty_games") {
                 LedgerCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "No commissions recorded in ${selectedRange.label} yet. Whenever players join Free Fire tournaments or finish paid Ludo / Sholo Guti / Snakes & Ladders / Carrom / Chess / Fruit Slash / War Land matches, Admin commission is automatically logged here.",
+                        "No commissions recorded in ${selectedRange.label} yet. Whenever real players join Esports tournaments or finish paid Ludo / Sholo Guti / Crown Conquest / Carrom / 8-Ball Pool / Crown Connect Four / Chess / Fruit Slash / War Land matches, Admin commission is logged strictly from real players' entry fees (Bot entry = ৳0 excluded).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -240,8 +258,11 @@ fun AdminEarningsTab(
                     "FRUIT_SLASH" -> Color(0xFFF59E0B)
                     "WAR_LAND" -> Color(0xFF6366F1)
                     "CARROM" -> Color(0xFFD97706)
+                    "BALL_POOL" -> Color(0xFF0D9488)
+                    "CONNECT_FOUR" -> Color(0xFFEAB308)
                     else -> Color(0xFFF59E0B)
                 }
+                val prettyGame = com.example.domain.games.TournamentCommissionCalculator.displayGameName(row.gameId)
                 LedgerCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -250,12 +271,12 @@ fun AdminEarningsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = row.gameId.replace("_", " "),
+                                text = prettyGame,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "${row.matchCount} match(es) • Gross ${fmtTaka(row.totalGross)} • Paid ${fmtTaka(row.totalPrizes)}",
+                                text = "${row.matchCount} match(es) • Real Pool ${fmtTaka(row.totalGross)} • Paid ${fmtTaka(row.totalPrizes)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -292,7 +313,7 @@ fun AdminEarningsTab(
         if (filtered.isNotEmpty()) {
             item(key = "earnings_ledger_header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TrendingUp, contentDescription = null, tint = Color(0xFF059669))
+                    Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = Color(0xFF059669))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "Recent Commission Ledger (${filtered.size})",
@@ -303,20 +324,40 @@ fun AdminEarningsTab(
             }
 
             items(filtered.take(40), key = { "earn_led_${it.id}" }) { e ->
+                val prettyGame = com.example.domain.games.TournamentCommissionCalculator.displayGameName(e.gameId)
+                val sourceBadge = when (e.sourceType) {
+                    "VS_BOT_MATCH" -> "VS BOT • 1 REAL ONLY (BOT ৳0)" to Color(0xFFF59E0B)
+                    "PVP_MATCH" -> "PVP • REAL PLAYERS" to Color(0xFF38BDF8)
+                    "EXTERNAL_TOURNAMENT" -> "ESPORTS • REAL JOIN" to Color(0xFFE879F9)
+                    else -> "MATCH" to Color(0xFF10B981)
+                }
                 LedgerCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = sourceBadge.second.copy(alpha = 0.16f),
+                                border = BorderStroke(0.8.dp, sourceBadge.second.copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = sourceBadge.first,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = sourceBadge.second,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                             Text(
-                                text = "${e.gameId.replace("_", " ")} • ${e.referenceTitle.ifBlank { e.sourceType }}",
+                                text = "$prettyGame • ${e.referenceTitle.ifBlank { e.sourceType }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Gross ${fmtTaka(e.grossPool)} • Prize ${fmtTaka(e.prizePaid)} • ${DateTimeUtil.formatDateTime(e.createdAt)}",
+                                text = "Real Pool ${fmtTaka(e.grossPool)} • Prize ${fmtTaka(e.prizePaid)} • ${DateTimeUtil.formatDateTime(e.createdAt)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -374,10 +415,13 @@ fun AdminSecurityAndDriveVaultCard(
     onRefreshSecurityAudit: () -> Unit,
     onConnectAdminDrive: () -> Unit,
     onSyncAdminDriveNow: () -> Unit,
-    onToggleAdminAutoDriveSync: (Boolean) -> Unit
+    onToggleAdminAutoDriveSync: (Boolean) -> Unit,
+    adminBiometricLockEnabled: Boolean = false,
+    onToggleAdminBiometricLock: (Boolean) -> Unit = {},
+    onCopySigningFingerprint: (String) -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // ---- CARD 1: APP SECURITY & ANTI-TAMPER SHIELD ----
+        // ---- CARD 1: RELEASE SECURITY & ANTI-TAMPER SHIELD ----
         LedgerCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,7 +433,7 @@ fun AdminSecurityAndDriveVaultCard(
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            "Zero-Plaintext Security Shield",
+                            "Release Security & Integrity Center",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -401,7 +445,10 @@ fun AdminSecurityAndDriveVaultCard(
                         )
                     }
                 }
-                IconButton(onClick = onRefreshSecurityAudit) {
+                IconButton(
+                    onClick = onRefreshSecurityAudit,
+                    modifier = Modifier.testTag("admin_refresh_security_audit_button")
+                ) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh Security Audit")
                 }
             }
@@ -418,16 +465,89 @@ fun AdminSecurityAndDriveVaultCard(
             )
             Spacer(Modifier.height(8.dp))
 
-            SecurityAuditLine("PBKDF2-HMAC-SHA256 (120,000 iters) Sealed Admin Key", ok = securityAudit.pbkdf2HardeningActive)
-            SecurityAuditLine("Debugger / Tamper Check", ok = !securityAudit.isDebuggerAttached)
-            SecurityAuditLine("Root / SU Binary Scan", ok = !securityAudit.isRootIndicatorFound)
+            SecurityAuditLine("PBKDF2-HMAC-SHA256 (120K iters) Sealed Admin Auth", ok = securityAudit.pbkdf2HardeningActive)
+            SecurityAuditLine("HTTPS-Only Transport Lock (Cleartext Blocked)", ok = securityAudit.isHttpsOnlyEnforced)
+            SecurityAuditLine("Play Store Permissions Ready (No Restricted APK Install)", ok = securityAudit.isPlayStorePermissionsCompliant)
             SecurityAuditLine(
-                "Brute-Force Lockout Guard (Failed Attempts: ${securityAudit.failedAdminAttempts})",
+                if (securityAudit.isDefaultAdminRotated) "Default Admin Password Rotated (Release Ready)"
+                else "Default Admin Password Active — Rotate Below!",
+                ok = securityAudit.isDefaultAdminRotated
+            )
+            SecurityAuditLine("Root / Magisk / KernelSU Scan", ok = !securityAudit.isRootIndicatorFound)
+            SecurityAuditLine(
+                "Hooking / Debugger / APK Tamper Check",
+                ok = !securityAudit.isHookFrameworkDetected && !securityAudit.isPackageTampered && !(securityAudit.isReleaseBuild && securityAudit.isDebuggerAttached)
+            )
+            SecurityAuditLine(
+                "Persistent Brute-Force Lockout (Failed: ${securityAudit.failedAdminAttempts})",
                 ok = securityAudit.lockoutRemainingSeconds == 0L
             )
 
+            if (securityAudit.signingCertSha256.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Signing Certificate SHA-256 (Firebase / Play Console)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                securityAudit.signingCertSha256,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = { onCopySigningFingerprint(securityAudit.signingCertSha256) },
+                            modifier = Modifier.testTag("admin_copy_sha256_button")
+                        ) {
+                            Text("Copy", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Admin Biometric Lock + 15m Auto-Lock",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Require fingerprint/face unlock when opening or resuming Admin Portal",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = adminBiometricLockEnabled,
+                    onCheckedChange = onToggleAdminBiometricLock,
+                    modifier = Modifier.testTag("admin_biometric_lock_switch")
+                )
+            }
+
             Spacer(Modifier.height(8.dp))
 
             Row(

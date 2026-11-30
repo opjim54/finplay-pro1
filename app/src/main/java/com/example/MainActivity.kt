@@ -1,8 +1,12 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -39,13 +43,16 @@ import androidx.compose.material.icons.outlined.NoteAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -71,22 +79,32 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.data.backup.BackupProgressTracker
 import com.example.data.backup.DriveBackupPreview
+import com.example.data.backup.EncryptedRestorePrompt
 import com.example.data.local.KeepNoteEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionType
 import com.example.domain.DateTimeUtil
+import com.example.i18n.AppLanguage
 import com.example.i18n.LanguageManager
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalStrings
 import com.example.security.BiometricHelper
 import com.example.security.SecurityShield
+import com.example.ui.theme.LocalMidnightRoyalColors
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AnalyticsReportsScreen
@@ -111,6 +129,9 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MainViewModelFactory
 import com.example.ui.viewmodel.PlayEarnViewModel
 import com.example.ui.viewmodel.PlayEarnViewModelFactory
+import com.example.ui.update.AppUpdateOverlay
+import com.example.update.AppUpdateDefaults
+import com.example.update.AppUpdateManager
 import com.example.widget.BalanceSummaryWidget
 import kotlinx.coroutines.launch
 
@@ -120,12 +141,15 @@ private enum class MainTab {
 
 class MainActivity : FragmentActivity() {
     private var pendingWidgetAction by mutableStateOf<String?>(null)
+    private var pendingOpenUpdateInstaller by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingWidgetAction = intent?.getStringExtra(BalanceSummaryWidget.EXTRA_WIDGET_ACTION)
+        pendingOpenUpdateInstaller = intent?.getBooleanExtra(AppUpdateDefaults.EXTRA_OPEN_UPDATE_INSTALLER, false) == true
         val app = application as SmartFinanceApp
+        val updateManager = AppUpdateManager.getInstance(applicationContext)
 
         setContent {
             val mainVm: MainViewModel = viewModel(
@@ -141,29 +165,95 @@ class MainActivity : FragmentActivity() {
             val prefs by mainVm.prefsState.collectAsStateWithLifecycle()
             val activeLanguage by LanguageManager.currentLanguage.collectAsStateWithLifecycle()
             val strings by LanguageManager.appStrings.collectAsStateWithLifecycle()
+            val updateUiState by updateManager.uiState.collectAsStateWithLifecycle()
+
+            // Automatic launch-time global config refresh + update check
+            LaunchedEffect(Unit) {
+                updateManager.checkForUpdatesOnLaunch(forceRefresh = true)
+            }
+
+            // Handle tap on "Download Complete! / Tap to Install" notification
+            LaunchedEffect(pendingOpenUpdateInstaller) {
+                if (pendingOpenUpdateInstaller) {
+                    pendingOpenUpdateInstaller = false
+                    updateManager.handleInstallNotificationTap(this@MainActivity)
+                }
+            }
 
             SmartFinanceTheme(themeMode = prefs.themeMode) {
                 CompositionLocalProvider(
                     LocalStrings provides strings,
                     LocalAppLanguage provides activeLanguage
                 ) {
-                    SmartFinanceRoot(
-                        activity = this@MainActivity,
-                        mainVm = mainVm,
-                        adminVm = adminVm,
-                        playEarnVm = playEarnVm,
-                        pendingWidgetAction = pendingWidgetAction,
-                        onConsumeWidgetAction = { pendingWidgetAction = null }
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        SmartFinanceRoot(
+                            activity = this@MainActivity,
+                            mainVm = mainVm,
+                            adminVm = adminVm,
+                            playEarnVm = playEarnVm,
+                            pendingWidgetAction = pendingWidgetAction,
+                            onConsumeWidgetAction = { pendingWidgetAction = null }
+                        )
+
+                        // Top-level Update Overlay / Mandatory Lock above all user screens
+                        // (Never locks out an active Admin Portal session so admins can update URLs)
+                        if (!prefs.isAdminSession) {
+                            AppUpdateOverlay(
+                                uiState = updateUiState,
+                                onStartOrResumeDownload = updateManager::startOrResumeDownload,
+                                onPauseDownload = updateManager::pauseDownload,
+                                onRetryDownload = updateManager::retryDownload,
+                                onDismissOptional = updateManager::dismissOptionalUpdate,
+                                onTriggerInstall = { auto ->
+                                    updateManager.triggerInstallFlow(this@MainActivity, fromAutoTrigger = auto)
+                                },
+                                onOpenInstallPermissionSettings = {
+                                    updateManager.openUnknownSourcesSettings(this@MainActivity)
+                                }
+                            )
+                        }
+
+                        // Runtime Root / Hooking / APK Tampering Warning & Restriction Dialog
+                        val liveSecurityAudit by playEarnVm.securityAudit.collectAsStateWithLifecycle()
+                        val restrictionAlert by playEarnVm.securityRestrictionAlert.collectAsStateWithLifecycle()
+                        var integrityWarningDismissed by remember { mutableStateOf(false) }
+                        val activeIntegrityReport = restrictionAlert ?: liveSecurityAudit.takeIf {
+                            it.shouldShowRuntimeWarning && !integrityWarningDismissed
+                        }
+                        if (activeIntegrityReport != null) {
+                            com.example.ui.components.RuntimeIntegrityWarningDialog(
+                                report = activeIntegrityReport,
+                                onAcknowledge = {
+                                    integrityWarningDismissed = true
+                                    playEarnVm.dismissSecurityRestrictionAlert()
+                                },
+                                onRecheck = {
+                                    val updated = playEarnVm.refreshSecurityAudit()
+                                    if (!updated.restrictCriticalOperations) {
+                                        integrityWarningDismissed = true
+                                        playEarnVm.dismissSecurityRestrictionAlert()
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdateManager.getInstance(applicationContext).onHostResumed(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingWidgetAction = intent.getStringExtra(BalanceSummaryWidget.EXTRA_WIDGET_ACTION)
+        if (intent.getBooleanExtra(AppUpdateDefaults.EXTRA_OPEN_UPDATE_INSTALLER, false)) {
+            pendingOpenUpdateInstaller = true
+        }
     }
 }
 
@@ -223,6 +313,8 @@ private fun SmartFinanceRoot(
     val cloudWalletSummary by playEarnVm.cloudWalletSummary.collectAsStateWithLifecycle()
     val cloudWalletLedger by playEarnVm.cloudWalletLedger.collectAsStateWithLifecycle()
     val playPaymentConfig by playEarnVm.paymentConfig.collectAsStateWithLifecycle()
+    val pipraPayConfig by playEarnVm.pipraPayConfig.collectAsStateWithLifecycle()
+    val pipraPayUiState by playEarnVm.pipraPayUiState.collectAsStateWithLifecycle()
     val tournamentTiers by playEarnVm.tournamentTiers.collectAsStateWithLifecycle()
     val gameBotConfigs by playEarnVm.gameBotConfigs.collectAsStateWithLifecycle()
     val externalTournaments by playEarnVm.externalTournaments.collectAsStateWithLifecycle()
@@ -235,19 +327,50 @@ private fun SmartFinanceRoot(
     val liveSeatStatuses by playEarnVm.liveSeatStatuses.collectAsStateWithLifecycle()
     val matchmakingScanState by playEarnVm.matchmakingScanState.collectAsStateWithLifecycle()
     val onlineAuth by playEarnVm.onlineAuth.collectAsStateWithLifecycle()
+    val customPlayerName by playEarnVm.customPlayerName.collectAsStateWithLifecycle()
     val activeOnlineRoom by playEarnVm.activeRoom.collectAsStateWithLifecycle()
+    val activeRoomEmojiReactions by playEarnVm.activeRoomEmojiReactions.collectAsStateWithLifecycle()
     val recentOnlineRooms by playEarnVm.recentOnlineRooms.collectAsStateWithLifecycle()
     val selectedEntryFee by playEarnVm.selectedEntryFee.collectAsStateWithLifecycle()
     val tournamentLeaderboard by playEarnVm.tournamentLeaderboard.collectAsStateWithLifecycle()
     val lastSettlement by playEarnVm.lastSettlement.collectAsStateWithLifecycle()
     val playFeedback by playEarnVm.feedbackMessage.collectAsStateWithLifecycle()
     val isOnlineBusy by playEarnVm.isBusy.collectAsStateWithLifecycle()
+    val playSecurityAudit by playEarnVm.securityAudit.collectAsStateWithLifecycle()
 
     val driveBackupPreview by mainVm.driveBackupPreview.collectAsStateWithLifecycle()
+    val backupProgress by mainVm.backupProgress.collectAsStateWithLifecycle()
+    val driveBackups by mainVm.driveBackups.collectAsStateWithLifecycle()
+    val driveHistoryLoading by mainVm.driveHistoryLoading.collectAsStateWithLifecycle()
+    val driveDiagnostics by mainVm.driveDiagnostics.collectAsStateWithLifecycle()
+    val encryptedRestorePrompt by mainVm.encryptedRestorePrompt.collectAsStateWithLifecycle()
+    val hasActiveEncryptionPassphrase by mainVm.hasActiveEncryptionPassphrase.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val biometricAvailable = remember(activity) { BiometricHelper.isBiometricAvailable(activity) }
+
+    // Upfront Play-Policy-compliant runtime permissions requested on app launch
+    // (Microphone for universal in-game voice chat + Notifications on Android 13+ for task/tournament alerts)
+    val startupPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        val needed = buildList {
+            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.RECORD_AUDIO)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (needed.isNotEmpty()) {
+            startupPermissionsLauncher.launch(needed.toTypedArray())
+        }
+    }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -269,6 +392,15 @@ private fun SmartFinanceRoot(
             preview = preview,
             onConfirm = { mainVm.confirmRestorePreview(strings.driveRestoreSuccess) },
             onDismiss = mainVm::dismissRestorePreview
+        )
+    }
+
+    encryptedRestorePrompt?.let { prompt ->
+        EncryptedRestorePassphraseDialog(
+            prompt = prompt,
+            busy = driveBusy,
+            onSubmit = mainVm::submitRestorePassphrase,
+            onDismiss = mainVm::dismissEncryptedRestorePrompt
         )
     }
 
@@ -305,15 +437,57 @@ private fun SmartFinanceRoot(
         val adminEarnings by adminVm.adminEarnings.collectAsStateWithLifecycle()
         val securityAudit by adminVm.securityAudit.collectAsStateWithLifecycle()
         val screenShieldEnabled by adminVm.screenShieldEnabled.collectAsStateWithLifecycle()
+        val isDefaultAdminRotated by adminVm.isDefaultAdminRotated.collectAsStateWithLifecycle()
+        val adminBiometricLockEnabled by adminVm.adminBiometricLockEnabled.collectAsStateWithLifecycle()
         val adminDriveEmail by adminVm.adminDriveEmail.collectAsStateWithLifecycle()
         val adminAutoDriveSyncEnabled by adminVm.adminAutoDriveSyncEnabled.collectAsStateWithLifecycle()
         val adminDriveSyncStatus by adminVm.adminDriveSyncStatus.collectAsStateWithLifecycle()
         val isAdminDriveBusy by adminVm.isDriveBusy.collectAsStateWithLifecycle()
+        val adminVoiceProviders by adminVm.voiceProviders.collectAsStateWithLifecycle()
+        val adminVoiceHistory by adminVm.voiceMonthlyHistory.collectAsStateWithLifecycle()
+        val adminGlobalUpdateConfig by adminVm.globalUpdateConfig.collectAsStateWithLifecycle()
+        val adminUpdateConfigHistory by adminVm.updateConfigHistory.collectAsStateWithLifecycle()
+        val adminFirebaseEmail by adminVm.adminFirebaseEmail.collectAsStateWithLifecycle()
+        val isUpdateConfigBusy by adminVm.updateConfigBusy.collectAsStateWithLifecycle()
+        val updateDiagnosticResult by adminVm.updateDiagnosticResult.collectAsStateWithLifecycle()
+        val adminPipraPayConfig by adminVm.pipraPayConfig.collectAsStateWithLifecycle()
+        val isPipraPayBusy by adminVm.pipraPayBusy.collectAsStateWithLifecycle()
+        val pipraPayTestResult by adminVm.pipraPayTestResult.collectAsStateWithLifecycle()
         val adminMsg by adminVm.adminMessage.collectAsStateWithLifecycle()
+        val adminPendingDriveConsent by adminVm.pendingDriveConsent.collectAsStateWithLifecycle()
+
+        val adminDriveConsentLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                adminVm.onAdminDriveAuthorizationResult(activity, result.data)
+            } else {
+                adminVm.onAdminDriveConsentCancelled()
+            }
+        }
+
+        LaunchedEffect(adminPendingDriveConsent) {
+            adminPendingDriveConsent?.let { pi ->
+                runCatching {
+                    adminDriveConsentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                }.onFailure {
+                    adminVm.clearPendingDriveConsent()
+                }
+            }
+        }
+
+        var adminBiometricUnlocked by remember(prefs.isAdminSession) { mutableStateOf(false) }
+        var adminBiometricError by remember { mutableStateOf<String?>(null) }
 
         DisposableEffect(screenShieldEnabled) {
             SecurityShield.applyScreenCaptureShield(activity, screenShieldEnabled)
             onDispose { SecurityShield.applyScreenCaptureShield(activity, false) }
+        }
+
+        // Automatic 15-minute Admin session security timeout
+        LaunchedEffect(prefs.isAdminSession) {
+            kotlinx.coroutines.delay(15L * 60L * 1000L)
+            mainVm.logout()
         }
 
         LaunchedEffect(adminMsg) {
@@ -321,6 +495,48 @@ private fun SmartFinanceRoot(
                 snackbarHostState.showSnackbar(it)
                 adminVm.clearMessage()
             }
+        }
+
+        if (adminBiometricLockEnabled && !adminBiometricUnlocked) {
+            val bioAvailable = remember { BiometricHelper.isBiometricAvailable(activity) }
+            LaunchedEffect(Unit) {
+                if (bioAvailable) {
+                    BiometricHelper.authenticate(
+                        activity = activity,
+                        title = "Unlock Admin Portal",
+                        subtitle = "Verify your identity to access FinPlay Pro Admin",
+                        negativeText = "Cancel",
+                        onSuccess = {
+                            adminBiometricError = null
+                            adminBiometricUnlocked = true
+                        },
+                        onError = { err -> adminBiometricError = err }
+                    )
+                }
+            }
+            com.example.ui.components.AdminBiometricLockOverlay(
+                biometricAvailable = bioAvailable,
+                errorMessage = adminBiometricError,
+                onUnlockWithBiometric = {
+                    if (bioAvailable) {
+                        BiometricHelper.authenticate(
+                            activity = activity,
+                            title = "Unlock Admin Portal",
+                            subtitle = "Verify your identity to access FinPlay Pro Admin",
+                            negativeText = "Cancel",
+                            onSuccess = {
+                                adminBiometricError = null
+                                adminBiometricUnlocked = true
+                            },
+                            onError = { err -> adminBiometricError = err }
+                        )
+                    } else {
+                        adminBiometricUnlocked = true
+                    }
+                },
+                onExitAdmin = mainVm::logout
+            )
+            return
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -339,6 +555,8 @@ private fun SmartFinanceRoot(
                 adminEarnings = adminEarnings,
                 securityAudit = securityAudit,
                 screenShieldEnabled = screenShieldEnabled,
+                isDefaultAdminRotated = isDefaultAdminRotated,
+                adminBiometricLockEnabled = adminBiometricLockEnabled,
                 adminDriveEmail = adminDriveEmail,
                 adminAutoDriveSyncEnabled = adminAutoDriveSyncEnabled,
                 adminDriveSyncStatus = adminDriveSyncStatus,
@@ -385,13 +603,49 @@ private fun SmartFinanceRoot(
                 onSendBroadcast = adminVm::sendBroadcastNotification,
                 onDeleteBroadcast = adminVm::deleteBroadcastNotification,
                 onToggleScreenShield = adminVm::toggleScreenShield,
+                onToggleAdminBiometricLock = adminVm::toggleAdminBiometricLock,
+                onCopySigningFingerprint = { sha256 ->
+                    val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FinPlay SHA-256", sha256))
+                    adminVm.postAdminNotice("Signing SHA-256 copied to clipboard!")
+                },
                 onRefreshSecurityAudit = adminVm::refreshSecurityAudit,
                 onConnectAdminDrive = { adminVm.connectAdminGoogleDrive(activity) },
                 onSyncAdminDriveNow = { adminVm.syncAdminMasterDriveNow(activity) },
                 onToggleAdminAutoDriveSync = adminVm::toggleAdminAutoDriveSync,
+                voiceProviders = adminVoiceProviders,
+                voiceMonthlyHistory = adminVoiceHistory,
+                onAddOrUpdateVoiceProvider = adminVm::addOrUpdateVoiceProvider,
+                onUpdateVoiceProviderStatus = adminVm::updateVoiceProviderStatus,
+                onReconcileVoiceUsage = adminVm::reconcileVoiceProviderUsage,
+                onDeleteVoiceProvider = adminVm::deleteVoiceProvider,
+                onSyncVoiceProvidersNow = adminVm::syncVoiceProvidersCloudNow,
+                globalUpdateConfig = adminGlobalUpdateConfig,
+                installedAppVersion = adminVm.installedAppVersion,
+                updateConfigHistory = adminUpdateConfigHistory,
+                adminFirebaseEmail = adminFirebaseEmail,
+                isUpdateConfigBusy = isUpdateConfigBusy,
+                updateDiagnosticResult = updateDiagnosticResult,
+                onSignInAdminGoogleForCloud = { adminVm.signInAdminGoogleForCloud(activity) },
+                onSaveGlobalUpdateUrls = adminVm::saveGlobalUpdateUrls,
+                onRefreshGlobalUpdateConfig = adminVm::refreshGlobalUpdateConfig,
+                onTestUpdateVersionUrl = adminVm::testUpdateVersionUrl,
+                pipraPayConfig = adminPipraPayConfig,
+                isPipraPayApiKeyConfigured = adminVm.isPipraPayApiKeyConfigured,
+                isPipraPayBusy = isPipraPayBusy,
+                pipraPayTestResult = pipraPayTestResult,
+                onSavePipraPayConfig = adminVm::savePipraPayGlobalConfig,
+                onTestPipraPayConnection = adminVm::testPipraPayConnection,
+                onRefundPipraPayDeposit = adminVm::refundPipraPayDeposit,
+                onPostAdminNotice = adminVm::postAdminNotice,
                 onExitAdmin = mainVm::logout
             )
-            SnackbarHost(hostState = snackbarHostState)
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
         }
         return
     }
@@ -426,7 +680,12 @@ private fun SmartFinanceRoot(
                 onRestoreFromDrive = { mainVm.restoreFromDrive(activity, strings.driveRestoreSuccess, previewFirst = true) },
                 onClearError = mainVm::clearAuthError
             )
-            SnackbarHost(hostState = snackbarHostState)
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
         }
         return
     }
@@ -440,6 +699,7 @@ private fun SmartFinanceRoot(
             expectedPinLength = prefs.pinLength,
             authError = authError,
             onVerifyPin = { pin -> mainVm.verifyPin(pin, strings.wrongPinError) },
+            onVerifyPinAsync = { pin, onResult -> mainVm.verifyPinAsync(pin, strings.wrongPinError, onResult) },
             onClearError = mainVm::clearAuthError,
             onRequestBiometric = {
                 BiometricHelper.authenticate(
@@ -457,14 +717,15 @@ private fun SmartFinanceRoot(
     }
 
     // 4. Authenticated Main App Shell
-    var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
+    val royal = LocalMidnightRoyalColors.current
+    var activeTab by rememberSaveable { mutableStateOf(MainTab.DASHBOARD) }
     var wealthInitialSection by remember { mutableStateOf(WealthSection.ACCOUNTS) }
     var showNotifications by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
     var showAnalyticsOverlay by remember { mutableStateOf(false) }
     var showWealthOverlay by remember { mutableStateOf(false) }
     var showProfileSwitcher by remember { mutableStateOf(false) }
-    var showGamesArena by remember { mutableStateOf(false) }
+    var showGamesArena by rememberSaveable { mutableStateOf(false) }
 
     var showTxSheet by remember { mutableStateOf(false) }
     var txSheetType by remember { mutableStateOf(TransactionType.EXPENSE) }
@@ -516,6 +777,7 @@ private fun SmartFinanceRoot(
             matchmakingScanState = matchmakingScanState,
             onlineAuth = onlineAuth,
             activeOnlineRoom = activeOnlineRoom,
+            activeRoomEmojiReactions = activeRoomEmojiReactions,
             recentOnlineRooms = recentOnlineRooms,
             selectedEntryFee = selectedEntryFee,
             lastSettlement = lastSettlement,
@@ -534,11 +796,28 @@ private fun SmartFinanceRoot(
             onInspectTournamentRoster = playEarnVm::inspectTournamentRoster,
             onTriggerPreMatchAlert = playEarnVm::triggerPreMatchRoomAlertIfDue,
             onSubmitDeposit = playEarnVm::submitDeposit,
+            pipraPayConfig = pipraPayConfig,
+            pipraPayUiState = pipraPayUiState,
+            defaultPayerName = currentUser?.displayName ?: onlineAuth?.displayName.orEmpty(),
+            defaultPayerContact = onlineAuth?.email.orEmpty(),
+            onStartPipraPayDeposit = playEarnVm::startPipraPayDeposit,
+            onPipraPayRedirectSuccess = playEarnVm::onPipraPayRedirectSuccess,
+            onPipraPayCheckoutCancelled = playEarnVm::onPipraPayCheckoutCancelled,
+            onVerifyPipraPayPayment = playEarnVm::verifyPipraPayPayment,
+            onDismissPipraPayOverlay = playEarnVm::dismissPipraPayOverlay,
+            onDiscardPendingPipraPay = playEarnVm::discardPendingPipraPaySession,
             onSubmitWithdraw = playEarnVm::submitWithdraw,
             onTransferTournamentToGame = playEarnVm::transferTournamentToGame,
+            onPruneWalletHistory = playEarnVm::pruneExpiredWalletHistory,
             onBuyArmoryItem = playEarnVm::buyArmoryItem,
             onEquipArmoryItem = playEarnVm::equipArmoryItem,
             onConsumeSkill = playEarnVm::consumeSkill,
+            customPlayerName = customPlayerName,
+            onUseNameChangeCard = { newName -> playEarnVm.useNameChangeCard(newName) { _, _ -> } },
+            onSaveCarHp = playEarnVm::saveCarHpPercent,
+            onRepairCarWithCoins = playEarnVm::repairCarWithCoins,
+            onConsumeVoiceSeconds = playEarnVm::consumeVoiceSeconds,
+            onSendOnlineEmoji = playEarnVm::sendOnlineEmojiReaction,
             onSignInGoogleForOnline = { playEarnVm.signInWithGoogleForOnline(activity) },
             onSignOutOnline = playEarnVm::signOutOnlineAccount,
             onCreateOnlineRoom = playEarnVm::createOnlineRoom,
@@ -553,6 +832,10 @@ private fun SmartFinanceRoot(
                 playEarnVm.recordCloudLeaderboardPoints(gid, outcome, score)
             },
             onResetLeaderboard = mainVm::resetGameLeaderboard,
+            themeMode = prefs.themeMode,
+            onThemeModeChange = mainVm::setThemeMode,
+            securityAudit = playSecurityAudit,
+            onShowSecurityDetails = playEarnVm::showSecurityRestrictionDetails,
             onBack = { showGamesArena = false }
         )
         return
@@ -748,21 +1031,44 @@ private fun SmartFinanceRoot(
             },
             bottomBar = {
                 if (!isWideScreen) {
-                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
-                        navItems.forEach { (tab, label, icons) ->
-                            val selected = activeTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { activeTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) icons.first else icons.second,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                            )
+                    Column {
+                        HorizontalDivider(thickness = 1.dp, color = royal.borderSubtle)
+                        NavigationBar(
+                            containerColor = royal.bgSecondary,
+                            contentColor = royal.textPrimary,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            navItems.forEach { (tab, label, icons) ->
+                                val selected = activeTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { activeTab = tab },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = royal.primary,
+                                        selectedTextColor = royal.primary,
+                                        indicatorColor = royal.primarySoft,
+                                        unselectedIconColor = royal.textMuted,
+                                        unselectedTextColor = royal.textMuted
+                                    ),
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) icons.first else icons.second,
+                                            contentDescription = label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -774,25 +1080,42 @@ private fun SmartFinanceRoot(
                     .padding(innerPadding)
             ) {
                 if (isWideScreen) {
-                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                    NavigationRail(
+                        containerColor = royal.bgSecondary,
+                        contentColor = royal.textPrimary,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
                         navItems.forEach { (tab, label, icons) ->
                             val selected = activeTab == tab
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { activeTab = tab },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = royal.primary,
+                                    selectedTextColor = royal.primary,
+                                    indicatorColor = royal.primarySoft,
+                                    unselectedIconColor = royal.textMuted,
+                                    unselectedTextColor = royal.textMuted
+                                ),
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) icons.first else icons.second,
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label, maxLines = 1) }
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
                 }
 
-                val allProfilesNetWorth = remember(allUserAccounts) { allUserAccounts.sumOf { it.balance } }
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
@@ -813,7 +1136,7 @@ private fun SmartFinanceRoot(
                             recentTransactions = transactions,
                             unreadNotifications = notifications.count { !it.isRead },
                             deepAnalytics = deepAnalytics,
-                            allProfilesNetWorth = allProfilesNetWorth,
+                            allProfilesNetWorth = allUserAccounts.sumOf { it.balance },
                             profileCount = profiles.size.coerceAtLeast(1),
                             playWallet = playWallet,
                             onOpenProfileSwitcher = { showProfileSwitcher = true },
@@ -851,7 +1174,8 @@ private fun SmartFinanceRoot(
                             onOpenBudgets = {
                                 wealthInitialSection = WealthSection.BUDGETS
                                 showWealthOverlay = true
-                            }
+                            },
+                            onThemeChange = mainVm::setThemeMode
                         )
 
                         MainTab.LEDGER -> TransactionsScreen(
@@ -862,6 +1186,7 @@ private fun SmartFinanceRoot(
                             currencyCode = prefs.currencyCode,
                             onEditTransaction = { tx ->
                                 editingTransaction = tx
+                                txSheetInitialAmount = null
                                 txSheetType = tx.type
                                 txSheetQrFocus = false
                                 showTxSheet = true
@@ -883,6 +1208,23 @@ private fun SmartFinanceRoot(
                             reminders = allReminders,
                             pinEnabled = prefs.pinEnabled,
                             biometricEnabled = prefs.biometricEnabled,
+                            taskAlertSoundPath = prefs.taskAlertSoundPath,
+                            taskAlertSoundName = prefs.taskAlertSoundName,
+                            onPickCustomAlertSound = { uri ->
+                                val isBn = prefs.language == AppLanguage.BANGLA
+                                mainVm.pickCustomTaskAlertSound(
+                                    uri = uri,
+                                    successPrefix = if (isBn) "অ্যালার্ট সাউন্ড সেট হয়েছে" else "Alert sound updated",
+                                    failMsg = if (isBn) "অডিও ফাইলটি সাপোর্টেড নয়" else "Unsupported audio file selected"
+                                )
+                            },
+                            onResetAlertSoundToDefault = {
+                                val isBn = prefs.language == AppLanguage.BANGLA
+                                mainVm.resetTaskAlertSoundToDefault(
+                                    if (isBn) "ডিফল্ট অ্যালার্ট সাউন্ড চালু করা হয়েছে" else "Default alert sound restored"
+                                )
+                            },
+                            onEvaluateDueReminders = mainVm::evaluateDueRemindersNow,
                             onVerifyPin = mainVm::checkPinMatch,
                             observeNoteVersions = mainVm::observeNoteVersions,
                             onRunNoteAiAction = mainVm::runNoteAiAction,
@@ -928,15 +1270,33 @@ private fun SmartFinanceRoot(
                             prefs = prefs,
                             activeProfileName = activeProfile?.name ?: "Personal",
                             driveBusy = driveBusy,
+                            backupProgress = backupProgress,
+                            driveBackups = driveBackups,
+                            driveHistoryLoading = driveHistoryLoading,
+                            driveDiagnostics = driveDiagnostics,
+                            hasActiveEncryptionPassphrase = hasActiveEncryptionPassphrase,
                             biometricAvailable = biometricAvailable,
                             onConnectGmailDrive = { mainVm.connectGmailDrive(activity, strings.connectedGmail, switchAccount = false) },
+                            onReconnectGmailDrive = { mainVm.reconnectGoogleDrive(activity, strings.connectedGmail) },
                             onSwitchGmailDrive = { mainVm.connectGmailDrive(activity, strings.connectedGmail, switchAccount = true) },
                             onDisconnectGmailDrive = { mainVm.disconnectGmailDrive(strings.driveDisconnectedMsg) },
-                            onBackupNowToDrive = { mainVm.backupNowToDrive(activity, strings.driveBackupSuccess, forceDirectDriveOAuth = false) },
-                            onRestoreFromDrive = { mainVm.restoreFromDrive(activity, strings.driveRestoreSuccess, previewFirst = true, forceDirectDriveOAuth = false) },
+                            onBackupNowToDrive = { mainVm.backupNowToDrive(activity, strings.driveBackupSuccess, forceDirectDriveOAuth = true) },
+                            onRestoreFromDrive = { mainVm.restoreFromDrive(activity, strings.driveRestoreSuccess, previewFirst = true, forceDirectDriveOAuth = true) },
+                            onRefreshDriveHistory = { mainVm.refreshDriveBackupHistory(activity, interactive = true) },
+                            onInspectDriveBackup = { item -> mainVm.inspectSelectedDriveBackup(activity, item) },
+                            onDeleteDriveBackup = { item -> mainVm.deleteDriveBackup(activity, item) },
                             onDirectDriveOAuthSync = { mainVm.backupNowToDrive(activity, strings.driveBackupSuccess, forceDirectDriveOAuth = true) },
                             onToggleAutoBackupOnChange = mainVm::setAutoBackupOnNewData,
                             onToggleDailyAutoBackup = mainVm::setDailyAutoBackup,
+                            onScheduleChange = mainVm::setBackupSchedule,
+                            onRetentionCountChange = mainVm::setBackupRetentionCount,
+                            onConfigureEncryption = mainVm::configureBackupEncryption,
+                            onUnlockEncryptionPassphrase = mainVm::unlockSessionBackupPassphrase,
+                            onRunDiagnostics = mainVm::runDriveDiagnostics,
+                            onDismissDiagnostics = mainVm::dismissDriveDiagnostics,
+                            onRestoreDefaultBackupSettings = {
+                                mainVm.restoreDefaultBackupSettings("Backup settings restored to defaults.")
+                            },
                             onExportFormat = { uri, fmt -> mainVm.exportToUri(uri, fmt, strings.exportSuccess) },
                             onRestoreJsonUri = { uri -> mainVm.restoreFromJsonUri(uri, strings.driveRestoreSuccess) },
                             onLanguageChange = mainVm::setLanguage,
@@ -967,6 +1327,9 @@ private fun SmartFinanceRoot(
             allUserAccounts = allUserAccounts,
             allUserTransactions = allUserTransactions,
             currencyCode = prefs.currencyCode,
+            themeMode = prefs.themeMode,
+            isBn = prefs.language == AppLanguage.BANGLA,
+            onThemeChange = mainVm::setThemeMode,
             onSelectProfile = mainVm::switchProfile,
             onCreateProfile = { name, iconKey, colorHex, desc ->
                 mainVm.createProfile(name, iconKey, colorHex, desc, strings.profileCreatedMsg)
@@ -1031,17 +1394,40 @@ private fun RestoreBackupPreviewDialog(
                 preview.email?.let {
                     Text("${strings.connectedGmail}: $it", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
+                if (preview.fileName.isNotBlank()) {
+                    Text(
+                        text = "File: ${preview.fileName} (${BackupProgressTracker.formatBytes(preview.sizeBytes)})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Text(
                     "${strings.lastBackupLabel}: ${DateTimeUtil.formatDateTime(snap.exportedAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val integrityLine = buildString {
+                    append(if (preview.checksumVerified) "SHA-256 Verified" else "Legacy JSON")
+                    if (preview.sha256Short.isNotBlank()) append(" (${preview.sha256Short})")
+                    if (preview.encrypted) append(" • AES-256-GCM")
+                }
+                Text(
+                    text = integrityLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text("${strings.displayName}: $ownerName", style = MaterialTheme.typography.bodyMedium)
                 Text("Profiles: ${snap.financeProfiles.size.coerceAtLeast(1)} • ${strings.accounts}: ${snap.accounts.size}", style = MaterialTheme.typography.bodyMedium)
-                Text("${strings.transactions}: ${snap.transactions.size}", style = MaterialTheme.typography.bodyMedium)
+                Text("${strings.transactions}: ${snap.transactions.size} • Budgets: ${snap.budgets.size}", style = MaterialTheme.typography.bodyMedium)
                 Text("${strings.keepNotesTab}: ${snap.keepNotes.size} • ${strings.goodTasksTab}: ${snap.taskItems.size}", style = MaterialTheme.typography.bodyMedium)
-                Text("AI Providers: ${snap.aiProviders.size}", style = MaterialTheme.typography.bodyMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "A local safety snapshot is saved automatically before restoring. Game wallets and security credentials are safely preserved.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
@@ -1054,6 +1440,63 @@ private fun RestoreBackupPreviewDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+        }
+    )
+}
+
+@Composable
+private fun EncryptedRestorePassphraseDialog(
+    prompt: EncryptedRestorePrompt,
+    busy: Boolean,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    var passphrase by remember(prompt.fileId) { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Decrypt Backup Archive", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "This backup (${prompt.fileName}) is encrypted with AES-256-GCM. Enter your backup passphrase to preview and restore.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = { Text("Backup Passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = prompt.errorMessage.isNotBlank(),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("restore_passphrase_input")
+                )
+                if (prompt.errorMessage.isNotBlank()) {
+                    Text(
+                        text = prompt.errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && passphrase.isNotBlank(),
+                onClick = { onSubmit(passphrase) },
+                modifier = Modifier.testTag("submit_restore_passphrase_button")
+            ) {
+                Text("Decrypt")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) {
                 Text(strings.cancel)
             }
         }

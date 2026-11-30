@@ -225,7 +225,8 @@ data class FinancialNoteEntity(
     val title: String,
     val body: String,
     val isPinned: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val profileId: Long = 1L
 )
 
 @Serializable
@@ -250,7 +251,8 @@ data class KeepNoteEntity(
     val urlLink: String = "",
     val isFavorite: Boolean = false,
     val isLocked: Boolean = false,
-    val versionCount: Int = 1
+    val versionCount: Int = 1,
+    val profileId: Long = 1L
 )
 
 @Serializable
@@ -283,7 +285,8 @@ data class TaskListEntity(
     val colorHex: Long = 0xFF046C4E,
     val isSystemDefault: Boolean = false,
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val profileId: Long = 1L
 )
 
 @Serializable
@@ -308,7 +311,8 @@ data class TaskItemEntity(
     val repeatInterval: Int = 1,
     val repeatUnit: String = "DAY",
     val repeatUntilAt: Long? = null,
-    val repeatRemainingCount: Int? = null
+    val repeatRemainingCount: Int? = null,
+    val profileId: Long = 1L
 )
 
 @Serializable

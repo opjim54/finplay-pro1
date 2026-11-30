@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TaskAlt
@@ -116,6 +116,7 @@ fun TasksProTab(
 
     var showNewListDialog by remember { mutableStateOf(false) }
     var newListName by remember { mutableStateOf("") }
+    var quickTaskTitle by remember { mutableStateOf("") }
 
     val overdueTasks = remember(tasks, now) {
         tasks.filter { !it.isCompleted && it.dueAt != null && it.dueAt < now }
@@ -155,6 +156,49 @@ fun TasksProTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Inline Quick-Capture Task Bar for effortless 1-second task entry
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = quickTaskTitle,
+                onValueChange = { quickTaskTitle = it },
+                placeholder = { Text("Quick add task to list…", style = MaterialTheme.typography.bodySmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_add_task_input")
+            )
+            Button(
+                onClick = {
+                    val clean = quickTaskTitle.trim()
+                    if (clean.isNotEmpty()) {
+                        val activeList = taskLists.firstOrNull { it.id == selectedListId } ?: taskLists.firstOrNull()
+                        onSaveTask(
+                            TaskItemEntity(
+                                ownerUserId = userId,
+                                title = clean,
+                                listId = activeList?.id ?: 1L,
+                                categoryLabel = activeList?.name ?: "My Tasks",
+                                manualOrder = tasks.size
+                            )
+                        )
+                        quickTaskTitle = ""
+                    }
+                },
+                enabled = quickTaskTitle.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("quick_add_task_submit_btn")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Quick add task", modifier = Modifier.size(18.dp))
+            }
+        }
+
         // Overdue Tasks Spotlight Banner
         if (overdueTasks.isNotEmpty() && viewFilter != TaskViewFilter.COMPLETED) {
             LedgerCard(
@@ -255,7 +299,7 @@ fun TasksProTab(
             }
             Box {
                 IconButton(onClick = { sortMenuOpen = true }, modifier = Modifier.testTag("tasks_sort_btn")) {
-                    Icon(Icons.Default.Sort, contentDescription = "Sort tasks")
+                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort tasks")
                 }
                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                     TaskSortMode.entries.forEach { sm ->
@@ -274,7 +318,7 @@ fun TasksProTab(
         // Task Items List
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 88.dp),
+            contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (filteredTasks.isEmpty()) {

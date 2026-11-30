@@ -8,22 +8,44 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val DisplayAndUiFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+/**
+ * MIDNIGHT ROYAL Typography System:
+ * - Headings / Display: Manrope (with Noto Sans Bengali fallback for crisp Bangla rendering)
+ * - Body / UI Controls: Inter (with Noto Sans Bengali fallback)
+ * - Numerical / Wallet / Timer / Leaderboard: JetBrains Mono with tabular numerals (tnum)
+ */
+val ManropeDisplayFontFamily = FontFamily(
+    Font(R.font.manrope, FontWeight.Normal),
     Font(R.font.noto_sans_bengali, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.manrope, FontWeight.Medium),
     Font(R.font.noto_sans_bengali, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.manrope, FontWeight.SemiBold),
     Font(R.font.noto_sans_bengali, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+    Font(R.font.manrope, FontWeight.Bold),
     Font(R.font.noto_sans_bengali, FontWeight.Bold),
+    Font(R.font.manrope, FontWeight.ExtraBold),
+    Font(R.font.noto_sans_bengali, FontWeight.ExtraBold)
 )
+
+val InterUiFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.noto_sans_bengali, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.noto_sans_bengali, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+    Font(R.font.noto_sans_bengali, FontWeight.SemiBold),
+    Font(R.font.inter, FontWeight.Bold),
+    Font(R.font.noto_sans_bengali, FontWeight.Bold)
+)
+
+// Backwards-compatible alias
+val DisplayAndUiFontFamily = InterUiFontFamily
 
 val MonoNumericFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),
     Font(R.font.jetbrains_mono, FontWeight.SemiBold),
-    Font(R.font.jetbrains_mono, FontWeight.Bold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
 val TabularNumberStyle = TextStyle(
@@ -33,85 +55,87 @@ val TabularNumberStyle = TextStyle(
 
 val Typography = Typography(
     displaySmall = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = ManropeDisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
+        fontSize = 28.sp,
+        lineHeight = 35.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = ManropeDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.25).sp
+        lineHeight = 31.sp,
+        letterSpacing = (-0.3).sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = ManropeDisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 28.sp
+        lineHeight = 27.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = ManropeDisplayFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
-        lineHeight = 24.sp
+        lineHeight = 24.sp,
+        letterSpacing = (-0.15).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = ManropeDisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = InterUiFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.05.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = InterUiFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.1.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = InterUiFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp
     ),
-    bodyLarge = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.15.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-        letterSpacing = 0.15.sp
-    ),
     bodySmall = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = InterUiFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 17.sp,
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = InterUiFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = InterUiFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = DisplayAndUiFontFamily,
+        fontFamily = InterUiFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.25.sp
     )
 )

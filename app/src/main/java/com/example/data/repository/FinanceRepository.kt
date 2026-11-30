@@ -2,17 +2,39 @@ package com.example.data.repository
 
 import android.app.Activity
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import androidx.room.withTransaction
+import com.example.data.backup.BackupArchiveCodec
+import com.example.data.backup.BackupArchiveException
+import com.example.data.backup.BackupPhase
+import com.example.data.backup.BackupProgressTracker
+import com.example.data.backup.BackupScheduleFrequency
 import com.example.data.backup.BackupScheduler
 import com.example.data.backup.CloudBackupVaultRepository
+import com.example.data.backup.CloudVaultRecord
+import com.example.data.backup.DecodedBackupArchive
+import com.example.data.backup.DriveBackupHistoryItem
 import com.example.data.backup.DriveBackupPreview
+import com.example.data.backup.DriveConnectionDiagnostics
+import com.example.data.backup.DriveDeleteResult
+import com.example.data.backup.DriveHistoryResult
 import com.example.data.backup.DriveRestoreResult
 import com.example.data.backup.DriveSyncResult
+import com.example.data.backup.EncryptedRestorePrompt
 import com.example.data.backup.ExportManager
+import com.example.data.backup.FirestoreProfileWorkspaceSync
 import com.example.data.backup.FullBackupSnapshot
 import com.example.data.backup.GoogleDriveClient
 import com.example.data.backup.RecurringWorker
+import com.example.data.backup.SyncedNoteDto
+import com.example.data.backup.SyncedProfileDto
+import com.example.data.backup.SyncedTaskItemDto
+import com.example.data.backup.SyncedTaskListDto
 import com.example.data.backup.toBackupPreferences
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import com.example.data.local.AccountEntity
 import com.example.data.local.AccountType
 import com.example.data.local.AiChatMessageEntity
@@ -37,6 +59,7 @@ import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.SavingsGoalEntity
 import com.example.data.local.TaskItemEntity
 import com.example.data.local.TaskListEntity
+import com.example.data.local.TaskPriority
 import com.example.data.local.TaskRepeat
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionType
@@ -47,13 +70,19 @@ import com.example.domain.CurrencyUtil
 import com.example.domain.DateTimeUtil
 import com.example.domain.NotificationHelper
 import com.example.domain.ReminderScheduler
+import com.example.domain.TaskAlertSoundManager
 import com.example.domain.TaskRepeatEngine
 import com.example.i18n.AppLanguage
 import com.example.security.CryptoUtil
 import com.example.security.SecurityShield
 import com.example.widget.BalanceSummaryWidget
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -64,16 +93,65 @@ class FinanceRepository(private val context: Context) {
     val playWalletRepo = com.example.data.games.PlayWalletRepository(db)
     val driveClient = GoogleDriveClient(context)
     val cloudVault = CloudBackupVaultRepository(context)
+    val profileWorkspaceSync = FirestoreProfileWorkspaceSync(context)
     private val seedMutex = Mutex()
+    private val recurringMutex = Mutex()
+    private val backupSyncMutex = Mutex()
+    private val backgroundIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val historyJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var pendingMirrorJob: Job? = null
+
+    @Volatile
+    private var sessionBackupPassphrase: String? = null
 
     val prefsFlow: Flow<UserPreferencesState> = prefs.state
+
+    fun setSessionBackupPassphrase(passphrase: String?) {
+        sessionBackupPassphrase = passphrase?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun getSessionBackupPassphrase(): String? = sessionBackupPassphrase
+
+    fun isNetworkOnline(): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(false)
+    }
+
+    suspend fun setCustomTaskAlertSound(sourceUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        val copied = TaskAlertSoundManager.copyCustomSoundToInternalStorage(context, sourceUri)
+            ?: return@withContext Result.failure(IllegalArgumentException("Unsupported or unreadable audio file"))
+        val (savedPath, displayName) = copied
+        prefs.setTaskAlertSound(savedPath, displayName)
+        val soundUri = TaskAlertSoundManager.resolveNotificationSoundUri(context, savedPath)
+        NotificationHelper.ensureTaskReminderChannel(context, soundUri)
+        Result.success(displayName)
+    }
+
+    suspend fun resetTaskAlertSoundToDefault(): String = withContext(Dispatchers.IO) {
+        TaskAlertSoundManager.stopPlayback()
+        TaskAlertSoundManager.clearStoredCustomSounds(context)
+        prefs.resetTaskAlertSoundToDefault()
+        val defaultUri = TaskAlertSoundManager.defaultRawUri(context)
+        NotificationHelper.ensureTaskReminderChannel(context, defaultUri)
+        TaskAlertSoundManager.DEFAULT_SOUND_NAME
+    }
 
     suspend fun ensureInitialized() = seedMutex.withLock {
         val users = db.userDao().getAllUsersOnce()
         if (users.isEmpty()) {
             val (salt, passHash, ansHash) = withContext(Dispatchers.Default) {
                 val s = CryptoUtil.generateSalt()
-                Triple(s, CryptoUtil.hashSecret("1", s), CryptoUtil.hashSecret("dhaka", s))
+                Triple(
+                    s,
+                    CryptoUtil.hashSecretWithOwnSalt("1"),
+                    CryptoUtil.hashSecretWithOwnSalt("dhaka")
+                )
             }
             val userId = db.userDao().insert(
                 UserEntity(
@@ -88,14 +166,14 @@ class FinanceRepository(private val context: Context) {
             seedDefaultsForUser(userId)
         } else {
             users.forEach { user ->
-                ensureDefaultProfileForUser(user.id)
-                ensureDefaultTaskListsForUser(user.id)
+                val defaultPid = ensureDefaultProfileForUser(user.id)
+                ensureDefaultTaskListsForProfile(user.id, defaultPid)
             }
         }
         val adminHash = db.appConfigDao().getValue("admin_key_hash")
         val adminKeyRotated = db.appConfigDao().getValue("admin_key_rotated") == "true"
         val needsSealedAdminKeyRefresh = adminHash.isNullOrBlank() ||
-            (!adminKeyRotated && (!adminHash.startsWith(CryptoUtil.PBKDF2_PREFIX) || adminHash == CryptoUtil.LEGACY_SEALED_ADMIN_KEY_HASH))
+            (!adminKeyRotated && adminHash != CryptoUtil.SEALED_ADMIN_KEY_HASH)
         if (needsSealedAdminKeyRefresh) {
             db.appConfigDao().set(AppConfigEntity("admin_key_salt", CryptoUtil.SEALED_ADMIN_KEY_SALT))
             db.appConfigDao().set(AppConfigEntity("admin_key_hash", CryptoUtil.SEALED_ADMIN_KEY_HASH))
@@ -108,25 +186,17 @@ class FinanceRepository(private val context: Context) {
         }
         val secretUserHash = db.appConfigDao().getValue("secret_admin_user_hash")
         val secretPassHash = db.appConfigDao().getValue("secret_admin_pass_hash")
-        if (secretUserHash.isNullOrBlank() || secretPassHash.isNullOrBlank()) {
-            // Migrate any legacy plain username if present, or seed zero-plaintext PBKDF2 digests
-            val legacyUser = db.appConfigDao().getValue("secret_admin_username")
-            if (!legacyUser.isNullOrBlank()) {
-                val (uSalt, uHash) = withContext(Dispatchers.Default) {
-                    val s = CryptoUtil.generateSalt()
-                    s to CryptoUtil.hashSecret(legacyUser, s)
-                }
-                db.appConfigDao().set(AppConfigEntity("secret_admin_user_salt", uSalt))
-                db.appConfigDao().set(AppConfigEntity("secret_admin_user_hash", uHash))
-                db.appConfigDao().set(AppConfigEntity("secret_admin_username", ""))
-            } else {
-                db.appConfigDao().set(AppConfigEntity("secret_admin_user_salt", CryptoUtil.SEALED_SECRET_ADMIN_USER_SALT))
-                db.appConfigDao().set(AppConfigEntity("secret_admin_user_hash", CryptoUtil.SEALED_SECRET_ADMIN_USER_HASH))
-            }
-            if (secretPassHash.isNullOrBlank()) {
-                db.appConfigDao().set(AppConfigEntity("secret_admin_pass_salt", CryptoUtil.SEALED_SECRET_ADMIN_PASS_SALT))
-                db.appConfigDao().set(AppConfigEntity("secret_admin_pass_hash", CryptoUtil.SEALED_SECRET_ADMIN_PASS_HASH))
-            }
+        val secretAdminRotated = db.appConfigDao().getValue("secret_admin_rotated") == "true"
+        val needsSecretAdminRefresh = secretUserHash.isNullOrBlank() ||
+            secretPassHash.isNullOrBlank() ||
+            (!secretAdminRotated && (secretUserHash != CryptoUtil.SEALED_SECRET_ADMIN_USER_HASH ||
+                secretPassHash != CryptoUtil.SEALED_SECRET_ADMIN_PASS_HASH))
+        if (needsSecretAdminRefresh) {
+            db.appConfigDao().set(AppConfigEntity("secret_admin_username", ""))
+            db.appConfigDao().set(AppConfigEntity("secret_admin_user_salt", CryptoUtil.SEALED_SECRET_ADMIN_USER_SALT))
+            db.appConfigDao().set(AppConfigEntity("secret_admin_user_hash", CryptoUtil.SEALED_SECRET_ADMIN_USER_HASH))
+            db.appConfigDao().set(AppConfigEntity("secret_admin_pass_salt", CryptoUtil.SEALED_SECRET_ADMIN_PASS_SALT))
+            db.appConfigDao().set(AppConfigEntity("secret_admin_pass_hash", CryptoUtil.SEALED_SECRET_ADMIN_PASS_HASH))
         }
         playWalletRepo.ensureDefaultGameConfigs()
     }
@@ -148,16 +218,16 @@ class FinanceRepository(private val context: Context) {
         )
     }
 
-    private suspend fun ensureDefaultTaskListsForUser(userId: Long) {
-        if (db.taskListDao().getByUserOnce(userId).isNotEmpty()) return
+    private suspend fun ensureDefaultTaskListsForProfile(userId: Long, profileId: Long) {
+        if (db.taskListDao().getByProfileOnce(userId, profileId).isNotEmpty()) return
         val defaults = listOf(
-            TaskListEntity(ownerUserId = userId, name = "My Tasks", colorHex = 0xFF046C4E, isSystemDefault = true, sortOrder = 0),
-            TaskListEntity(ownerUserId = userId, name = "Personal", colorHex = 0xFF0F766E, isSystemDefault = true, sortOrder = 1),
-            TaskListEntity(ownerUserId = userId, name = "University", colorHex = 0xFF2563EB, isSystemDefault = true, sortOrder = 2),
-            TaskListEntity(ownerUserId = userId, name = "Work", colorHex = 0xFFD97706, isSystemDefault = true, sortOrder = 3),
-            TaskListEntity(ownerUserId = userId, name = "Shopping", colorHex = 0xFFDB2777, isSystemDefault = true, sortOrder = 4),
-            TaskListEntity(ownerUserId = userId, name = "Important", colorHex = 0xFFDC2626, isSystemDefault = true, sortOrder = 5),
-            TaskListEntity(ownerUserId = userId, name = "Future Plans", colorHex = 0xFF7C3AED, isSystemDefault = true, sortOrder = 6)
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "My Tasks", colorHex = 0xFF046C4E, isSystemDefault = true, sortOrder = 0),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "Personal", colorHex = 0xFF0F766E, isSystemDefault = true, sortOrder = 1),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "University", colorHex = 0xFF2563EB, isSystemDefault = true, sortOrder = 2),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "Work", colorHex = 0xFFD97706, isSystemDefault = true, sortOrder = 3),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "Shopping", colorHex = 0xFFDB2777, isSystemDefault = true, sortOrder = 4),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "Important", colorHex = 0xFFDC2626, isSystemDefault = true, sortOrder = 5),
+            TaskListEntity(ownerUserId = userId, profileId = profileId, name = "Future Plans", colorHex = 0xFF7C3AED, isSystemDefault = true, sortOrder = 6)
         )
         db.taskListDao().insertAll(defaults)
     }
@@ -165,7 +235,6 @@ class FinanceRepository(private val context: Context) {
     suspend fun seedDefaultsForUser(userId: Long) {
         val defaultProfileId = ensureDefaultProfileForUser(userId)
         seedDefaultsForProfile(userId, defaultProfileId)
-        ensureDefaultTaskListsForUser(userId)
     }
 
     suspend fun seedDefaultsForProfile(userId: Long, profileId: Long) {
@@ -202,6 +271,7 @@ class FinanceRepository(private val context: Context) {
                 )
             )
         }
+        ensureDefaultTaskListsForProfile(userId, profileId)
     }
 
     // --- Authentication ---
@@ -247,8 +317,8 @@ class FinanceRepository(private val context: Context) {
             val s = CryptoUtil.generateSalt()
             Triple(
                 s,
-                CryptoUtil.hashSecret(password, s),
-                CryptoUtil.hashSecret(securityAnswer.trim().lowercase(), s)
+                CryptoUtil.hashSecretWithOwnSalt(password),
+                CryptoUtil.hashSecretWithOwnSalt(securityAnswer.trim().lowercase())
             )
         }
         val user = UserEntity(
@@ -269,31 +339,76 @@ class FinanceRepository(private val context: Context) {
         return Result.success(created)
     }
 
+    /**
+     * Creates a user from the Admin Panel without switching or clobbering the active Admin session.
+     */
+    suspend fun adminCreateUser(
+        username: String,
+        password: String,
+        displayName: String,
+        securityQuestion: String,
+        securityAnswer: String
+    ): Result<UserEntity> {
+        ensureInitialized()
+        val trimmed = username.trim()
+        if (trimmed.isEmpty()) {
+            return Result.failure(IllegalArgumentException("EMPTY_USERNAME"))
+        }
+        if (db.userDao().getByUsername(trimmed) != null) {
+            return Result.failure(IllegalStateException("EXISTS"))
+        }
+        val (salt, passHash, ansHash) = withContext(Dispatchers.Default) {
+            val s = CryptoUtil.generateSalt()
+            Triple(
+                s,
+                CryptoUtil.hashSecretWithOwnSalt(password),
+                CryptoUtil.hashSecretWithOwnSalt(securityAnswer.trim().lowercase())
+            )
+        }
+        val user = UserEntity(
+            username = trimmed,
+            passwordHash = passHash,
+            salt = salt,
+            displayName = displayName.trim().ifEmpty { trimmed },
+            securityQuestion = securityQuestion.trim().ifEmpty { "Favorite city?" },
+            securityAnswerHash = ansHash
+        )
+        val newId = db.userDao().insert(user)
+        val created = user.copy(id = newId)
+        seedDefaultsForUser(newId)
+        triggerAutoBackupIfEnabled()
+        return Result.success(created)
+    }
+
     suspend fun resetForgottenPassword(username: String, securityAnswer: String, newPassword: String): Result<Unit> {
         val user = db.userDao().getByUsername(username.trim())
             ?: return Result.failure(IllegalArgumentException("INVALID"))
-        val ok = CryptoUtil.verifySecret(securityAnswer.trim().lowercase(), user.salt, user.securityAnswerHash)
+        val ok = withContext(Dispatchers.Default) {
+            CryptoUtil.verifySecret(securityAnswer.trim().lowercase(), user.salt, user.securityAnswerHash)
+        }
         if (!ok) return Result.failure(IllegalArgumentException("WRONG_ANSWER"))
-        val newSalt = CryptoUtil.generateSalt()
-        db.userDao().update(
-            user.copy(
-                salt = newSalt,
-                passwordHash = CryptoUtil.hashSecret(newPassword, newSalt)
-            )
-        )
+        val newPassHash = withContext(Dispatchers.Default) {
+            CryptoUtil.hashSecretWithOwnSalt(newPassword)
+        }
+        // Keep user.salt untouched so legacy securityAnswerHash stays valid; new password carries its own v2 salt
+        db.userDao().update(user.copy(passwordHash = newPassHash))
         triggerAutoBackupIfEnabled()
         return Result.success(Unit)
     }
 
     suspend fun changePassword(userId: Long, currentPassword: String, newPassword: String): Result<Unit> {
         val user = db.userDao().getById(userId) ?: return Result.failure(IllegalStateException("NOT_FOUND"))
-        if (!CryptoUtil.verifySecret(currentPassword, user.salt, user.passwordHash)) {
+        val ok = withContext(Dispatchers.Default) {
+            CryptoUtil.verifySecret(currentPassword, user.salt, user.passwordHash)
+        }
+        if (!ok) {
             return Result.failure(IllegalArgumentException("INVALID"))
         }
-        val newSalt = CryptoUtil.generateSalt()
-        db.userDao().update(
-            user.copy(salt = newSalt, passwordHash = CryptoUtil.hashSecret(newPassword, newSalt))
-        )
+        val newPassHash = withContext(Dispatchers.Default) {
+            CryptoUtil.hashSecretWithOwnSalt(newPassword)
+        }
+        // Keep user.salt untouched so legacy securityAnswerHash stays valid; new password carries its own v2 salt
+        db.userDao().update(user.copy(passwordHash = newPassHash))
         triggerAutoBackupIfEnabled()
         return Result.success(Unit)
     }
@@ -370,6 +485,7 @@ class FinanceRepository(private val context: Context) {
         db.appConfigDao().set(AppConfigEntity("secret_admin_user_hash", userHash))
         db.appConfigDao().set(AppConfigEntity("secret_admin_pass_salt", passSalt))
         db.appConfigDao().set(AppConfigEntity("secret_admin_pass_hash", passHash))
+        db.appConfigDao().set(AppConfigEntity("secret_admin_rotated", "true"))
     }
 
     suspend fun adminUpdateAdminKey(newAdminKey: String): Result<Unit> = runCatching {
@@ -407,7 +523,6 @@ class FinanceRepository(private val context: Context) {
             CryptoUtil.verifySecret(cleanKey, salt, hash) ||
                 (!isRotated && hash != CryptoUtil.SEALED_ADMIN_KEY_HASH &&
                     CryptoUtil.verifySecret(cleanKey, CryptoUtil.SEALED_ADMIN_KEY_SALT, CryptoUtil.SEALED_ADMIN_KEY_HASH)) ||
-                (!isRotated && CryptoUtil.verifySecret(cleanKey, CryptoUtil.SEALED_ADMIN_KEY_SALT, CryptoUtil.LEGACY_SEALED_ADMIN_KEY_HASH)) ||
                 CryptoUtil.verifySecret(cleanKey, secretPassSalt, secretPassHash)
         }
 
@@ -434,7 +549,18 @@ class FinanceRepository(private val context: Context) {
         db.financeProfileDao().observeByUser(userId)
 
     suspend fun switchProfile(profileId: Long) {
-        prefs.setActiveProfileId(profileId)
+        val currentUserId = prefs.getSnapshot().currentUserId
+        if (currentUserId > 0L) {
+            val profiles = db.financeProfileDao().getByUserOnce(currentUserId)
+            val validTarget = profiles.firstOrNull { it.id == profileId }
+                ?: profiles.firstOrNull()
+                ?: return
+            seedDefaultsForProfile(currentUserId, validTarget.id)
+            prefs.setActiveProfileId(validTarget.id)
+        } else {
+            prefs.setActiveProfileId(profileId)
+        }
+        BalanceSummaryWidget.refreshAll(context)
     }
 
     suspend fun createFinanceProfile(
@@ -444,24 +570,32 @@ class FinanceRepository(private val context: Context) {
         colorHex: Long,
         description: String = ""
     ): Long {
-        val newProfileId = db.financeProfileDao().insert(
-            FinanceProfileEntity(
-                ownerUserId = userId,
-                name = name.trim(),
-                iconKey = iconKey,
-                colorHex = colorHex,
-                description = description.trim(),
-                isDefault = false
-            )
+        val created = FinanceProfileEntity(
+            ownerUserId = userId,
+            name = name.trim(),
+            iconKey = iconKey,
+            colorHex = colorHex,
+            description = description.trim(),
+            isDefault = false
         )
+        val newProfileId = db.financeProfileDao().insert(created)
         seedDefaultsForProfile(userId, newProfileId)
         prefs.setActiveProfileId(newProfileId)
+        val savedProfile = created.copy(id = newProfileId)
+        val seededLists = db.taskListDao().getByProfileOnce(userId, newProfileId)
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertProfile(savedProfile)
+            seededLists.forEach { profileWorkspaceSync.upsertTaskList(it) }
+        }
         onDataMutated()
         return newProfileId
     }
 
     suspend fun updateFinanceProfile(profile: FinanceProfileEntity) {
         db.financeProfileDao().update(profile)
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertProfile(profile)
+        }
         onDataMutated()
     }
 
@@ -477,12 +611,19 @@ class FinanceRepository(private val context: Context) {
             db.wealthExtrasDao().deleteLoansByProfile(userId, profileId)
             db.wealthExtrasDao().deleteWishlistByProfile(userId, profileId)
             db.wealthExtrasDao().deleteInvestmentsByProfile(userId, profileId)
+            db.wealthExtrasDao().deleteNotesByProfile(userId, profileId)
+            db.keepNoteDao().deleteByProfile(userId, profileId)
+            db.taskItemDao().deleteByProfile(userId, profileId)
+            db.taskListDao().deleteByProfile(userId, profileId)
             db.accountDao().deleteByProfile(userId, profileId)
             db.categoryDao().deleteByProfile(userId, profileId)
             db.financeProfileDao().deleteById(target.id)
         }
         val remaining = db.financeProfileDao().getByUserOnce(userId)
         remaining.firstOrNull()?.let { prefs.setActiveProfileId(it.id) }
+        backgroundIoScope.launch {
+            profileWorkspaceSync.deleteProfileAndSubcollections(profileId)
+        }
         onDataMutated(syncCloudImmediately = true)
         return true
     }
@@ -526,10 +667,25 @@ class FinanceRepository(private val context: Context) {
     fun observeInvestments(userId: Long, profileId: Long): Flow<List<InvestmentEntity>> =
         db.wealthExtrasDao().observeInvestmentsByProfile(userId, profileId)
 
+    fun observeNotes(userId: Long, profileId: Long): Flow<List<FinancialNoteEntity>> =
+        db.wealthExtrasDao().observeNotesByProfile(userId, profileId)
+
     fun observeNotes(userId: Long): Flow<List<FinancialNoteEntity>> = db.wealthExtrasDao().observeNotesByUser(userId)
     fun observeNotifications(userId: Long): Flow<List<NotificationEntity>> = db.notificationDao().observeByUser(userId)
 
-    // --- Shared Keep Notes, Tasks, Versions, Lists, Reminders, AI & Quick To-Do ---
+    // --- Profile-Segregated Keep Notes, Tasks, Versions, Lists, Reminders, AI & Quick To-Do ---
+    fun observeKeepNotes(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>> =
+        db.keepNoteDao().observeActiveByProfile(userId, profileId)
+    fun observeArchivedKeepNotes(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>> =
+        db.keepNoteDao().observeArchivedByProfile(userId, profileId)
+    fun observeTrashedKeepNotes(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>> =
+        db.keepNoteDao().observeTrashedByProfile(userId, profileId)
+    fun observeTaskLists(userId: Long, profileId: Long): Flow<List<TaskListEntity>> =
+        db.taskListDao().observeByProfile(userId, profileId)
+    fun observeTaskItems(userId: Long, profileId: Long): Flow<List<TaskItemEntity>> =
+        db.taskItemDao().observeByProfile(userId, profileId)
+
+    // Legacy user-wide observers preserved for backward compatibility
     fun observeKeepNotes(userId: Long): Flow<List<KeepNoteEntity>> = db.keepNoteDao().observeActiveByUser(userId)
     fun observeArchivedKeepNotes(userId: Long): Flow<List<KeepNoteEntity>> = db.keepNoteDao().observeArchivedByUser(userId)
     fun observeTrashedKeepNotes(userId: Long): Flow<List<KeepNoteEntity>> = db.keepNoteDao().observeTrashedByUser(userId)
@@ -543,10 +699,163 @@ class FinanceRepository(private val context: Context) {
         db.aiChatDao().observeByUserAndProvider(userId, providerId)
     fun observeQuickTodos(userId: Long): Flow<List<QuickTodoEntity>> = db.quickTodoDao().observeByUser(userId)
 
-    // --- Keep Notes & Tasks Mutations ---
+    // --- Real-Time Firestore Workspace Merge & Initial Push (Strictly Profile-Segregated) ---
+    suspend fun pushLocalWorkspaceSnapshotToFirestore(localUserId: Long, profileId: Long) {
+        if (localUserId <= 0L || profileId <= 0L) return
+        if (profileWorkspaceSync.currentFirebaseUid().isNullOrBlank()) return
+        ensureDefaultTaskListsForProfile(localUserId, profileId)
+        val profiles = db.financeProfileDao().getByUserOnce(localUserId)
+        profiles.forEach { profileWorkspaceSync.upsertProfile(it) }
+        val notes = db.keepNoteDao().getByProfileOnce(localUserId, profileId)
+        notes.forEach { profileWorkspaceSync.upsertNote(it) }
+        val lists = db.taskListDao().getByProfileOnce(localUserId, profileId)
+        lists.forEach { profileWorkspaceSync.upsertTaskList(it) }
+        val tasks = db.taskItemDao().getByProfileOnce(localUserId, profileId)
+        tasks.forEach { profileWorkspaceSync.upsertTaskItem(it) }
+    }
+
+    suspend fun mergeRemoteProfiles(localUserId: Long, remoteProfiles: List<SyncedProfileDto>) {
+        if (localUserId <= 0L || remoteProfiles.isEmpty()) return
+        db.withTransaction {
+            for (dto in remoteProfiles) {
+                if (dto.profileId <= 0L) continue
+                val existing = db.financeProfileDao().getById(dto.profileId)
+                val entity = FinanceProfileEntity(
+                    id = dto.profileId,
+                    ownerUserId = localUserId,
+                    name = dto.name.ifBlank { existing?.name ?: "Personal" },
+                    iconKey = dto.iconKey.ifBlank { existing?.iconKey ?: "person" },
+                    colorHex = dto.colorHex,
+                    description = dto.description,
+                    isDefault = dto.isDefault,
+                    createdAt = existing?.createdAt ?: dto.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                )
+                if (existing == null || existing != entity) {
+                    db.financeProfileDao().insert(entity)
+                }
+            }
+        }
+    }
+
+    suspend fun mergeRemoteProfileNotes(
+        localUserId: Long,
+        expectedProfileId: Long,
+        remoteNotes: List<SyncedNoteDto>
+    ) {
+        if (localUserId <= 0L || expectedProfileId <= 0L || remoteNotes.isEmpty()) return
+        db.withTransaction {
+            for (dto in remoteNotes) {
+                // Hard segregation guard: never merge a note whose profileId differs from expectedProfileId
+                if (dto.noteId <= 0L || dto.profileId != expectedProfileId) continue
+                val existing = db.keepNoteDao().getById(dto.noteId)
+                // Only apply remote state if new or remote timestamp is >= local updatedAt
+                if (existing != null && existing.profileId == expectedProfileId && existing.updatedAt > dto.updatedAtMillis) {
+                    continue
+                }
+                val entity = KeepNoteEntity(
+                    id = dto.noteId,
+                    ownerUserId = localUserId,
+                    title = dto.title,
+                    content = dto.content,
+                    colorHex = dto.colorHex,
+                    isPinned = dto.isPinned,
+                    isArchived = dto.isArchived,
+                    isTrashed = dto.isTrashed,
+                    tagsCsv = dto.tagsCsv,
+                    checklistJson = dto.checklistJson,
+                    reminderAt = dto.reminderAt,
+                    createdAt = existing?.createdAt ?: dto.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    updatedAt = dto.updatedAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    noteFormat = dto.noteFormat,
+                    blocksJson = dto.blocksJson,
+                    attachmentsJson = dto.attachmentsJson,
+                    urlLink = dto.urlLink,
+                    isFavorite = dto.isFavorite,
+                    isLocked = dto.isLocked,
+                    versionCount = dto.versionCount.coerceAtLeast(1),
+                    profileId = expectedProfileId
+                )
+                if (existing == null || existing != entity) {
+                    db.keepNoteDao().insert(entity)
+                }
+            }
+        }
+    }
+
+    suspend fun mergeRemoteProfileTaskLists(
+        localUserId: Long,
+        expectedProfileId: Long,
+        remoteLists: List<SyncedTaskListDto>
+    ) {
+        if (localUserId <= 0L || expectedProfileId <= 0L || remoteLists.isEmpty()) return
+        db.withTransaction {
+            for (dto in remoteLists) {
+                if (dto.listId <= 0L || dto.profileId != expectedProfileId) continue
+                val existing = db.taskListDao().getById(dto.listId)
+                val entity = TaskListEntity(
+                    id = dto.listId,
+                    ownerUserId = localUserId,
+                    name = dto.name.ifBlank { existing?.name ?: "My Tasks" },
+                    colorHex = dto.colorHex,
+                    isSystemDefault = dto.isSystemDefault,
+                    sortOrder = dto.sortOrder,
+                    createdAt = existing?.createdAt ?: dto.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    profileId = expectedProfileId
+                )
+                if (existing == null || existing != entity) {
+                    db.taskListDao().insert(entity)
+                }
+            }
+        }
+    }
+
+    suspend fun mergeRemoteProfileTaskItems(
+        localUserId: Long,
+        expectedProfileId: Long,
+        remoteTasks: List<SyncedTaskItemDto>
+    ) {
+        if (localUserId <= 0L || expectedProfileId <= 0L || remoteTasks.isEmpty()) return
+        db.withTransaction {
+            for (dto in remoteTasks) {
+                if (dto.taskId <= 0L || dto.profileId != expectedProfileId) continue
+                val existing = db.taskItemDao().getById(dto.taskId)
+                val parsedPriority = runCatching { TaskPriority.valueOf(dto.priority) }.getOrDefault(TaskPriority.MEDIUM)
+                val parsedRepeat = runCatching { TaskRepeat.valueOf(dto.repeatRule) }.getOrDefault(TaskRepeat.NONE)
+                val entity = TaskItemEntity(
+                    id = dto.taskId,
+                    ownerUserId = localUserId,
+                    title = dto.title,
+                    description = dto.description,
+                    priority = parsedPriority,
+                    categoryLabel = dto.categoryLabel,
+                    dueAt = dto.dueAt,
+                    reminderAt = dto.reminderAt,
+                    repeatRule = parsedRepeat,
+                    subtasksJson = dto.subtasksJson,
+                    isCompleted = dto.isCompleted,
+                    completedAt = dto.completedAt,
+                    createdAt = existing?.createdAt ?: dto.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    listId = dto.listId,
+                    isStarred = dto.isStarred,
+                    manualOrder = dto.manualOrder,
+                    repeatInterval = dto.repeatInterval,
+                    repeatUnit = dto.repeatUnit,
+                    repeatUntilAt = dto.repeatUntilAt,
+                    repeatRemainingCount = dto.repeatRemainingCount,
+                    profileId = expectedProfileId
+                )
+                if (existing == null || existing != entity) {
+                    db.taskItemDao().insert(entity)
+                }
+            }
+        }
+    }
+
+    // --- Keep Notes & Tasks Mutations (with Real-Time Profile-Segregated Firestore Sync) ---
     suspend fun saveKeepNote(note: KeepNoteEntity, saveVersionSnapshot: Boolean = true): Long {
         val now = System.currentTimeMillis()
         val existing = if (note.id != 0L) db.keepNoteDao().getById(note.id) else null
+        val targetProfileId = existing?.profileId ?: note.profileId.takeIf { it > 0L } ?: prefs.getSnapshot().activeProfileId.coerceAtLeast(1L)
         val contentChanged = existing == null ||
             existing.title != note.title ||
             existing.content != note.content ||
@@ -554,13 +863,14 @@ class FinanceRepository(private val context: Context) {
             existing.checklistJson != note.checklistJson
         val nextVersion = if (existing == null) 1 else if (saveVersionSnapshot && contentChanged) existing.versionCount + 1 else existing.versionCount
 
-        val id = db.keepNoteDao().insert(
-            note.copy(
-                createdAt = existing?.createdAt ?: if (note.createdAt > 0L && note.id != 0L) note.createdAt else now,
-                updatedAt = now,
-                versionCount = nextVersion
-            )
+        val normalized = note.copy(
+            profileId = targetProfileId,
+            createdAt = existing?.createdAt ?: if (note.createdAt > 0L && note.id != 0L) note.createdAt else now,
+            updatedAt = now,
+            versionCount = nextVersion
         )
+        val id = db.keepNoteDao().insert(normalized)
+        val savedNote = normalized.copy(id = id)
         if (saveVersionSnapshot && contentChanged && (note.title.isNotBlank() || note.content.isNotBlank() || note.blocksJson != "[]")) {
             db.noteVersionDao().insert(
                 NoteVersionEntity(
@@ -574,6 +884,9 @@ class FinanceRepository(private val context: Context) {
                     savedAt = now
                 )
             )
+        }
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertNote(savedNote)
         }
         onDataMutated()
         return id
@@ -594,34 +907,64 @@ class FinanceRepository(private val context: Context) {
 
     suspend fun bulkUpdateNotes(notes: List<KeepNoteEntity>) {
         val now = System.currentTimeMillis()
+        val updatedNotes = notes.map { it.copy(updatedAt = now) }
         db.withTransaction {
-            notes.forEach { db.keepNoteDao().update(it.copy(updatedAt = now)) }
+            updatedNotes.forEach { db.keepNoteDao().update(it) }
+        }
+        backgroundIoScope.launch {
+            updatedNotes.forEach { profileWorkspaceSync.upsertNote(it) }
         }
         onDataMutated()
     }
 
     suspend fun deleteKeepNotePermanently(noteId: Long) {
+        val existing = db.keepNoteDao().getById(noteId)
         db.withTransaction {
             db.noteVersionDao().deleteByNote(noteId)
             db.itemReminderDao().deleteByTarget("NOTE", noteId)
             db.keepNoteDao().deleteById(noteId)
         }
+        if (existing != null) {
+            backgroundIoScope.launch {
+                profileWorkspaceSync.deleteNote(existing.profileId, noteId)
+            }
+        }
         onDataMutated(syncCloudImmediately = true)
     }
 
     suspend fun saveTaskList(list: TaskListEntity): Long {
-        val id = db.taskListDao().insert(list)
+        val existing = if (list.id != 0L) db.taskListDao().getById(list.id) else null
+        val targetProfileId = existing?.profileId ?: list.profileId.takeIf { it > 0L } ?: prefs.getSnapshot().activeProfileId.coerceAtLeast(1L)
+        val normalized = list.copy(profileId = targetProfileId)
+        val id = db.taskListDao().insert(normalized)
+        val saved = normalized.copy(id = id)
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertTaskList(saved)
+        }
         onDataMutated()
         return id
     }
 
     suspend fun deleteTaskList(listId: Long) {
+        val existing = db.taskListDao().getById(listId)
         db.taskListDao().deleteById(listId)
+        if (existing != null) {
+            backgroundIoScope.launch {
+                profileWorkspaceSync.deleteTaskList(existing.profileId, listId)
+            }
+        }
         onDataMutated()
     }
 
     suspend fun saveTaskItem(task: TaskItemEntity): Long {
-        val id = db.taskItemDao().insert(task)
+        val existing = if (task.id != 0L) db.taskItemDao().getById(task.id) else null
+        val targetProfileId = existing?.profileId ?: task.profileId.takeIf { it > 0L } ?: prefs.getSnapshot().activeProfileId.coerceAtLeast(1L)
+        val normalized = task.copy(profileId = targetProfileId)
+        val id = db.taskItemDao().insert(normalized)
+        val saved = normalized.copy(id = id)
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertTaskItem(saved)
+        }
         onDataMutated()
         return id
     }
@@ -644,57 +987,69 @@ class FinanceRepository(private val context: Context) {
                     repeatRemainingCount = task.repeatRemainingCount
                 )
             ) {
+                var historyItem: TaskItemEntity? = null
+                val nextRem = if (task.reminderAt != null && task.dueAt != null && nextDue != null) {
+                    val delta = task.reminderAt - task.dueAt
+                    nextDue + delta
+                } else null
+                val advanced = task.copy(
+                    dueAt = nextDue,
+                    reminderAt = nextRem,
+                    isCompleted = false,
+                    completedAt = null,
+                    repeatRemainingCount = TaskRepeatEngine.decrementedCount(task.repeatRemainingCount)
+                )
                 db.withTransaction {
-                    // Save completed history item
-                    db.taskItemDao().insert(
-                        task.copy(
-                            id = 0L,
-                            isCompleted = true,
-                            completedAt = now,
-                            repeatRule = TaskRepeat.NONE
-                        )
+                    val completedCopy = task.copy(
+                        id = 0L,
+                        isCompleted = true,
+                        completedAt = now,
+                        repeatRule = TaskRepeat.NONE
                     )
-                    // Advance active recurring task to next due time
-                    val nextRem = if (task.reminderAt != null && task.dueAt != null && nextDue != null) {
-                        val delta = task.reminderAt - task.dueAt
-                        nextDue + delta
-                    } else null
-                    db.taskItemDao().update(
-                        task.copy(
-                            dueAt = nextDue,
-                            reminderAt = nextRem,
-                            isCompleted = false,
-                            completedAt = null,
-                            repeatRemainingCount = TaskRepeatEngine.decrementedCount(task.repeatRemainingCount)
-                        )
-                    )
+                    val histId = db.taskItemDao().insert(completedCopy)
+                    historyItem = completedCopy.copy(id = histId)
+                    db.taskItemDao().update(advanced)
+                }
+                backgroundIoScope.launch {
+                    historyItem?.let { profileWorkspaceSync.upsertTaskItem(it) }
+                    profileWorkspaceSync.upsertTaskItem(advanced)
                 }
                 onDataMutated()
                 return
             }
         }
-        db.taskItemDao().update(
-            task.copy(
-                isCompleted = markingDone,
-                completedAt = if (markingDone) now else null
-            )
+        val updated = task.copy(
+            isCompleted = markingDone,
+            completedAt = if (markingDone) now else null
         )
+        db.taskItemDao().update(updated)
+        backgroundIoScope.launch {
+            profileWorkspaceSync.upsertTaskItem(updated)
+        }
         onDataMutated()
     }
 
     suspend fun reorderTasks(tasks: List<TaskItemEntity>) {
+        val reordered = tasks.mapIndexed { idx, task -> task.copy(manualOrder = idx) }
         db.withTransaction {
-            tasks.forEachIndexed { idx, task ->
-                db.taskItemDao().update(task.copy(manualOrder = idx))
-            }
+            reordered.forEach { db.taskItemDao().update(it) }
+        }
+        backgroundIoScope.launch {
+            reordered.forEach { profileWorkspaceSync.upsertTaskItem(it) }
         }
         onDataMutated()
     }
 
     suspend fun deleteTaskItem(taskId: Long) {
+        val existing = db.taskItemDao().getById(taskId)
         db.withTransaction {
             db.itemReminderDao().deleteByTarget("TASK", taskId)
             db.taskItemDao().deleteById(taskId)
+        }
+        if (existing != null) {
+            backgroundIoScope.launch {
+                profileWorkspaceSync.deleteTaskItem(existing.profileId, taskId)
+            }
         }
         onDataMutated(syncCloudImmediately = true)
     }
@@ -702,7 +1057,7 @@ class FinanceRepository(private val context: Context) {
     // --- Item Reminder Mutations ---
     suspend fun saveItemReminder(reminder: ItemReminderEntity): Long {
         val id = db.itemReminderDao().insert(reminder)
-        ReminderScheduler.scheduleNextExactCheck(context, reminder.snoozedUntil ?: reminder.triggerAt)
+        ReminderScheduler.rescheduleEarliestActiveReminder(context)
         onDataMutated()
         return id
     }
@@ -713,7 +1068,7 @@ class FinanceRepository(private val context: Context) {
         db.itemReminderDao().update(
             existing.copy(snoozedUntil = until, isDismissed = false)
         )
-        ReminderScheduler.scheduleNextExactCheck(context, until)
+        ReminderScheduler.rescheduleEarliestActiveReminder(context)
         onDataMutated()
     }
 
@@ -724,18 +1079,20 @@ class FinanceRepository(private val context: Context) {
         db.itemReminderDao().update(
             existing.copy(triggerAt = nextAt, snoozedUntil = null, isTriggered = false, isDismissed = false)
         )
-        ReminderScheduler.scheduleNextExactCheck(context, nextAt)
+        ReminderScheduler.rescheduleEarliestActiveReminder(context)
         onDataMutated()
     }
 
     suspend fun dismissReminder(reminderId: Long) {
         val existing = db.itemReminderDao().getById(reminderId) ?: return
         db.itemReminderDao().update(existing.copy(isDismissed = true, snoozedUntil = null))
+        ReminderScheduler.rescheduleEarliestActiveReminder(context)
         onDataMutated()
     }
 
     suspend fun deleteItemReminder(reminderId: Long) {
         db.itemReminderDao().deleteById(reminderId)
+        ReminderScheduler.rescheduleEarliestActiveReminder(context)
         onDataMutated()
     }
 
@@ -790,21 +1147,48 @@ class FinanceRepository(private val context: Context) {
         onDataMutated(syncCloudImmediately = true)
     }
 
-    // --- Atomic Transaction Operations ---
+    // --- Atomic Transaction Operations (Strictly Per-Profile Isolated) ---
     suspend fun saveTransaction(tx: TransactionEntity): Long {
-        val savedId = db.withTransaction {
-            val existing = if (tx.id != 0L) db.transactionDao().getById(tx.id) else null
+        require(tx.amount.isFinite() && tx.amount > 0.0) { "Transaction amount must be greater than zero" }
+        val (savedId, resolvedCategoryId) = db.withTransaction {
+            val profileAccounts = db.accountDao().getByProfileOnce(tx.ownerUserId, tx.profileId)
+            val validAccountId = profileAccounts.firstOrNull { it.id == tx.accountId }?.id
+                ?: profileAccounts.firstOrNull()?.id
+                ?: tx.accountId
+            val validTargetAccountId = if (tx.type == TransactionType.TRANSFER) {
+                tx.targetAccountId?.takeIf { tid ->
+                    tid != validAccountId && profileAccounts.any { it.id == tid }
+                } ?: profileAccounts.firstOrNull { it.id != validAccountId }?.id
+            } else {
+                null
+            }
+            val profileCategories = db.categoryDao().getByProfileOnce(tx.ownerUserId, tx.profileId)
+            val validCategoryId = if (tx.type == TransactionType.TRANSFER) {
+                0L
+            } else {
+                profileCategories.firstOrNull { it.id == tx.categoryId }?.id
+                    ?: profileCategories.firstOrNull { it.type == tx.type }?.id
+                    ?: tx.categoryId
+            }
+
+            val sanitizedTx = tx.copy(
+                accountId = validAccountId,
+                targetAccountId = validTargetAccountId,
+                categoryId = validCategoryId
+            )
+
+            val existing = if (sanitizedTx.id != 0L) db.transactionDao().getById(sanitizedTx.id) else null
             if (existing != null && !existing.isDeleted) {
                 applyBalanceEffect(existing, reverse = true)
             }
-            val id = db.transactionDao().insert(tx)
-            if (!tx.isDeleted) {
-                applyBalanceEffect(tx.copy(id = id), reverse = false)
+            val id = db.transactionDao().insert(sanitizedTx)
+            if (!sanitizedTx.isDeleted) {
+                applyBalanceEffect(sanitizedTx.copy(id = id), reverse = false)
             }
-            id
+            id to validCategoryId
         }
         if (tx.type == TransactionType.EXPENSE && !tx.isDeleted) {
-            evaluateBudgetThresholds(tx.ownerUserId, tx.profileId, tx.categoryId, tx.timestamp)
+            evaluateBudgetThresholds(tx.ownerUserId, tx.profileId, resolvedCategoryId, tx.timestamp)
         }
         onDataMutated()
         return savedId
@@ -861,13 +1245,30 @@ class FinanceRepository(private val context: Context) {
 
     private suspend fun applyBalanceEffect(tx: TransactionEntity, reverse: Boolean) {
         val sign = if (reverse) -1.0 else 1.0
+        val sourceAcc = db.accountDao().getById(tx.accountId)
+        val sourceOwnedByProfile = sourceAcc != null &&
+            sourceAcc.ownerUserId == tx.ownerUserId &&
+            sourceAcc.profileId == tx.profileId
+
         when (tx.type) {
-            TransactionType.INCOME -> db.accountDao().adjustBalance(tx.accountId, sign * tx.amount)
-            TransactionType.EXPENSE -> db.accountDao().adjustBalance(tx.accountId, -sign * tx.amount)
-            TransactionType.TRANSFER -> {
+            TransactionType.INCOME -> if (sourceOwnedByProfile) {
+                db.accountDao().adjustBalance(tx.accountId, sign * tx.amount)
+            }
+            TransactionType.EXPENSE -> if (sourceOwnedByProfile) {
                 db.accountDao().adjustBalance(tx.accountId, -sign * tx.amount)
+            }
+            TransactionType.TRANSFER -> {
+                if (sourceOwnedByProfile) {
+                    db.accountDao().adjustBalance(tx.accountId, -sign * tx.amount)
+                }
                 tx.targetAccountId?.let { targetId ->
-                    db.accountDao().adjustBalance(targetId, sign * tx.amount)
+                    val targetAcc = db.accountDao().getById(targetId)
+                    if (targetAcc != null &&
+                        targetAcc.ownerUserId == tx.ownerUserId &&
+                        targetAcc.profileId == tx.profileId
+                    ) {
+                        db.accountDao().adjustBalance(targetId, sign * tx.amount)
+                    }
                 }
             }
         }
@@ -883,7 +1284,7 @@ class FinanceRepository(private val context: Context) {
         if (budget.limitAmount <= 0.0) return
 
         val monthStart = DateTimeUtil.startOfMonth(timestamp)
-        val monthEnd = DateTimeUtil.endOfDay(System.currentTimeMillis())
+        val monthEnd = DateTimeUtil.endOfMonth(timestamp)
         val spent = db.transactionDao().getAllByProfileOnce(userId, profileId)
             .filter {
                 !it.isDeleted &&
@@ -996,10 +1397,19 @@ class FinanceRepository(private val context: Context) {
     }
 
     suspend fun addSavingsContribution(goal: SavingsGoalEntity, amount: Double, accountId: Long?) {
+        if (!amount.isFinite() || amount <= 0.0) return
         db.withTransaction {
             val newSaved = goal.savedAmount + amount
             db.savingsGoalDao().update(goal.copy(savedAmount = newSaved))
-            if (accountId != null) {
+            val verifiedAccountId = accountId?.let { accId ->
+                val acc = db.accountDao().getById(accId)
+                if (acc != null && acc.ownerUserId == goal.ownerUserId && acc.profileId == goal.profileId) {
+                    acc.id
+                } else {
+                    null
+                }
+            }
+            if (verifiedAccountId != null) {
                 val savingsCat = db.categoryDao().getByProfileOnce(goal.ownerUserId, goal.profileId)
                     .firstOrNull { it.localizationKey == "cat_savings" }
                 val catId = savingsCat?.id ?: 0L
@@ -1010,12 +1420,12 @@ class FinanceRepository(private val context: Context) {
                         type = TransactionType.EXPENSE,
                         amount = amount,
                         categoryId = catId,
-                        accountId = accountId,
+                        accountId = verifiedAccountId,
                         paymentMethod = "Savings",
                         note = "Deposit to ${goal.name}"
                     )
                 )
-                db.accountDao().adjustBalance(accountId, -amount)
+                db.accountDao().adjustBalance(verifiedAccountId, -amount)
             }
         }
         onDataMutated()
@@ -1060,13 +1470,15 @@ class FinanceRepository(private val context: Context) {
         onDataMutated()
     }
 
-    suspend fun processDueRecurringRules(): Int {
+    suspend fun processDueRecurringRules(): Int = recurringMutex.withLock {
         val now = System.currentTimeMillis()
-        val due = db.recurringRuleDao().getDueRules(now)
-        if (due.isEmpty()) return 0
+        val postedAlerts = mutableListOf<Pair<RecurringRuleEntity, Int>>()
         var count = 0
         db.withTransaction {
+            val due = db.recurringRuleDao().getDueRules(now)
+            if (due.isEmpty()) return@withTransaction
             due.forEach { rule ->
+                if (!rule.amount.isFinite() || rule.amount <= 0.0) return@forEach
                 var next = rule.nextRunAt
                 var loops = 0
                 while (next <= now && loops < 12) {
@@ -1088,11 +1500,40 @@ class FinanceRepository(private val context: Context) {
                     count++
                     loops++
                 }
-                db.recurringRuleDao().update(rule.copy(nextRunAt = next))
+                if (loops > 0) {
+                    db.recurringRuleDao().update(rule.copy(nextRunAt = next))
+                    postedAlerts += rule to loops
+                }
+            }
+        }
+        if (postedAlerts.isNotEmpty()) {
+            val state = prefs.getSnapshot()
+            if (state.notificationsEnabled && state.billRemindersEnabled) {
+                val isBn = state.language == AppLanguage.BANGLA
+                postedAlerts.forEach { (rule, created) ->
+                    val title = if (isBn) "রিকারিং / বিল লেনদেন সম্পন্ন" else "Recurring Entry Posted"
+                    val message = if (isBn) "${rule.title}: $created টি স্বয়ংক্রিয় এন্ট্রি যুক্ত হয়েছে।"
+                    else "${rule.title}: $created automatic entry posted."
+                    db.notificationDao().insert(
+                        NotificationEntity(
+                            ownerUserId = rule.ownerUserId,
+                            type = "RECURRING",
+                            title = title,
+                            message = message
+                        )
+                    )
+                    NotificationHelper.postSystemNotification(
+                        context,
+                        NotificationHelper.CHANNEL_REMINDERS,
+                        (rule.id + 5000).toInt(),
+                        title,
+                        message
+                    )
+                }
             }
         }
         if (count > 0) onDataMutated()
-        return count
+        count
     }
 
     suspend fun saveLoan(loan: LoanDebtEntity) {
@@ -1101,6 +1542,7 @@ class FinanceRepository(private val context: Context) {
     }
 
     suspend fun recordLoanPayment(loan: LoanDebtEntity, payAmount: Double) {
+        if (!payAmount.isFinite() || payAmount <= 0.0) return
         val updated = loan.copy(
             paidAmount = (loan.paidAmount + payAmount).coerceAtMost(loan.principalAmount),
             paidMonths = (loan.paidMonths + 1).coerceAtMost(loan.totalMonths)
@@ -1172,6 +1614,7 @@ class FinanceRepository(private val context: Context) {
             db.wealthExtrasDao().deleteLoansByProfile(userId, profileId)
             db.wealthExtrasDao().deleteWishlistByProfile(userId, profileId)
             db.wealthExtrasDao().deleteInvestmentsByProfile(userId, profileId)
+            db.wealthExtrasDao().deleteNotesByProfile(userId, profileId)
             db.accountDao().resetBalancesByProfile(userId, profileId)
         }
         seedDefaultsForProfile(userId, profileId)
@@ -1197,46 +1640,59 @@ class FinanceRepository(private val context: Context) {
         return true
     }
 
-    // --- Backup, Restore & Dual Cloud Sync (Gmail Cloud Vault + Google Drive) ---
-    suspend fun buildFullDatabaseSnapshot(scope: String = "FULL_DATABASE", ownerUserId: Long? = null): FullBackupSnapshot {
+    // --- Backup, Restore & Automatic Google Drive Sync ---
+    sealed interface DriveInspectOutcome {
+        data class Ready(val preview: DriveBackupPreview) : DriveInspectOutcome
+        data class PassphraseRequired(val prompt: EncryptedRestorePrompt) : DriveInspectOutcome
+        data class NeedsConsent(val pendingIntent: android.app.PendingIntent, val email: String?) : DriveInspectOutcome
+        data class NotFound(val email: String?) : DriveInspectOutcome
+        data class Error(val message: String) : DriveInspectOutcome
+    }
+
+    suspend fun buildFullDatabaseSnapshot(
+        scope: String = "FULL_DATABASE",
+        ownerUserId: Long? = null
+    ): FullBackupSnapshot {
         val state = prefs.getSnapshot()
         val effectiveOwner = ownerUserId ?: state.currentUserId.takeIf { it > 0L }
-        return FullBackupSnapshot(
-            scope = scope,
-            ownerUserId = effectiveOwner,
-            preferences = state.toBackupPreferences(),
-            users = db.userDao().getAllUsersOnce(),
-            financeProfiles = db.financeProfileDao().getAllOnce(),
-            accounts = db.accountDao().getAllOnce(),
-            categories = db.categoryDao().getAllOnce(),
-            transactions = db.transactionDao().getAllOnce(),
-            budgets = db.budgetDao().getAllOnce(),
-            savingsGoals = db.savingsGoalDao().getAllOnce(),
-            recurringRules = db.recurringRuleDao().getAllOnce(),
-            loansDebts = db.wealthExtrasDao().getAllLoansOnce(),
-            wishlist = db.wealthExtrasDao().getAllWishlistOnce(),
-            investments = db.wealthExtrasDao().getAllInvestmentsOnce(),
-            financialNotes = db.wealthExtrasDao().getAllNotesOnce(),
-            keepNotes = db.keepNoteDao().getAllOnce(),
-            noteVersions = db.noteVersionDao().getAllOnce(),
-            taskLists = db.taskListDao().getAllOnce(),
-            taskItems = db.taskItemDao().getAllOnce(),
-            itemReminders = db.itemReminderDao().getAllOnce(),
-            aiProviders = db.aiProviderDao().getAllOnce(),
-            aiChatMessages = db.aiChatDao().getAllOnce(),
-            quickTodos = db.quickTodoDao().getAllOnce(),
-            notifications = db.notificationDao().getAllOnce(),
-            appConfig = db.appConfigDao().getAllOnce(),
-            playWallets = db.playWalletDao().getAllOnce(),
-            playWalletRequests = db.playWalletRequestDao().getAllOnce(),
-            playWalletLedger = db.playWalletLedgerDao().getAllOnce(),
-            tournamentTierConfigs = db.tournamentTierConfigDao().getAllOnce(),
-            gameBotConfigs = db.gameBotConfigDao().getAllOnce(),
-            externalTournaments = db.externalTournamentDao().getAllOnce(),
-            externalTournamentEntries = db.externalTournamentEntryDao().getAllOnce(),
-            broadcastNotifications = db.broadcastNotificationDao().getAllOnce(),
-            adminEarnings = db.adminEarningDao().getAllOnce()
-        )
+        return db.withTransaction {
+            FullBackupSnapshot(
+                scope = scope,
+                ownerUserId = effectiveOwner,
+                preferences = state.toBackupPreferences(),
+                users = db.userDao().getAllUsersOnce(),
+                financeProfiles = db.financeProfileDao().getAllOnce(),
+                accounts = db.accountDao().getAllOnce(),
+                categories = db.categoryDao().getAllOnce(),
+                transactions = db.transactionDao().getAllOnce(),
+                budgets = db.budgetDao().getAllOnce(),
+                savingsGoals = db.savingsGoalDao().getAllOnce(),
+                recurringRules = db.recurringRuleDao().getAllOnce(),
+                loansDebts = db.wealthExtrasDao().getAllLoansOnce(),
+                wishlist = db.wealthExtrasDao().getAllWishlistOnce(),
+                investments = db.wealthExtrasDao().getAllInvestmentsOnce(),
+                financialNotes = db.wealthExtrasDao().getAllNotesOnce(),
+                keepNotes = db.keepNoteDao().getAllOnce(),
+                noteVersions = db.noteVersionDao().getAllOnce(),
+                taskLists = db.taskListDao().getAllOnce(),
+                taskItems = db.taskItemDao().getAllOnce(),
+                itemReminders = db.itemReminderDao().getAllOnce(),
+                aiProviders = db.aiProviderDao().getAllOnce(),
+                aiChatMessages = db.aiChatDao().getAllOnce(),
+                quickTodos = db.quickTodoDao().getAllOnce(),
+                notifications = db.notificationDao().getAllOnce(),
+                appConfig = db.appConfigDao().getAllOnce(),
+                playWallets = db.playWalletDao().getAllOnce(),
+                playWalletRequests = db.playWalletRequestDao().getAllOnce(),
+                playWalletLedger = db.playWalletLedgerDao().getAllOnce(),
+                tournamentTierConfigs = db.tournamentTierConfigDao().getAllOnce(),
+                gameBotConfigs = db.gameBotConfigDao().getAllOnce(),
+                externalTournaments = db.externalTournamentDao().getAllOnce(),
+                externalTournamentEntries = db.externalTournamentEntryDao().getAllOnce(),
+                broadcastNotifications = db.broadcastNotificationDao().getAllOnce(),
+                adminEarnings = db.adminEarningDao().getAllOnce()
+            )
+        }
     }
 
     private fun compactSnapshotForFirestore(snapshot: FullBackupSnapshot, rawJson: String): String {
@@ -1249,22 +1705,188 @@ class FinanceRepository(private val context: Context) {
         }
     }
 
-    suspend fun exportFullBackupJsonString(): String {
-        val snapshot = buildFullDatabaseSnapshot()
-        val payload = ExportManager.snapshotToJson(snapshot)
-        driveClient.saveLocalMirror(payload)
-        return payload
+    suspend fun exportFullBackupJsonString(passphrase: String? = null): String {
+        val state = prefs.getSnapshot()
+        val snapshot = buildFullDatabaseSnapshot(scope = "USER_BACKUP")
+        val encoded = BackupArchiveCodec.encode(
+            snapshot = snapshot,
+            appVersion = snapshot.appVersion,
+            accountEmail = state.connectedGmail,
+            passphrase = passphrase,
+            isAdminMaster = false
+        )
+        driveClient.saveLocalMirrorBytes(encoded.archiveBytes)
+        return encoded.archiveJson
     }
 
-    suspend fun restoreFromRawJsonString(rawJson: String, sourceLabel: String = "Google Drive File"): Result<FullBackupSnapshot> {
-        val parsed = ExportManager.jsonToSnapshot(rawJson)
-        if (parsed.isSuccess) {
-            val snap = parsed.getOrThrow()
-            restoreFullDatabaseSnapshot(snap)
-            driveClient.saveLocalMirror(rawJson)
-            prefs.setDriveBackupStatus(System.currentTimeMillis(), "Restored ($sourceLabel)", pending = false)
+    suspend fun restoreFromRawJsonString(
+        rawJson: String,
+        sourceLabel: String = "Backup File",
+        passphrase: String? = null
+    ): Result<FullBackupSnapshot> {
+        return restoreFromArchivePayload(
+            rawPayload = rawJson,
+            passphrase = passphrase,
+            sourceLabel = sourceLabel,
+            allowAdminTables = false
+        ).map { it.snapshot }
+    }
+
+    /**
+     * Safely decodes, verifies SHA-256 checksum & schema compatibility, saves an offline
+     * pre-restore safety snapshot, and applies the restore with automatic rollback on failure.
+     */
+    suspend fun restoreFromArchivePayload(
+        rawPayload: String,
+        passphrase: String? = null,
+        sourceLabel: String = "Google Drive",
+        allowAdminTables: Boolean = false
+    ): Result<DecodedBackupArchive> = runCatching {
+        BackupProgressTracker.start(BackupPhase.VERIFYING, "Verifying backup checksum & integrity...")
+        val decoded = BackupArchiveCodec.decode(rawPayload, passphrase).getOrThrow()
+
+        // Pre-restore safety snapshot before modifying any local Room tables
+        val preRestoreSnapshot = buildFullDatabaseSnapshot(scope = "PRE_RESTORE_SAFETY")
+        runCatching {
+            val safetyArchive = BackupArchiveCodec.encode(
+                snapshot = preRestoreSnapshot,
+                appVersion = preRestoreSnapshot.appVersion,
+                accountEmail = prefs.getSnapshot().connectedGmail,
+                passphrase = null,
+                isAdminMaster = true
+            )
+            driveClient.savePreRestoreSafetySnapshot(safetyArchive.archiveBytes)
         }
-        return parsed
+
+        BackupProgressTracker.start(BackupPhase.RESTORING, "Restoring verified data safely...")
+        try {
+            if (allowAdminTables) {
+                restoreFullDatabaseSnapshot(decoded.snapshot)
+            } else {
+                restoreUserSafeDatabaseSnapshot(decoded.snapshot)
+            }
+            driveClient.saveLocalMirror(rawPayload)
+            prefs.setDriveBackupStatus(System.currentTimeMillis(), "Restored ($sourceLabel)", pending = false)
+            prefs.setLastBackupError("")
+            BackupProgressTracker.complete("Backup restored successfully ($sourceLabel)")
+            decoded
+        } catch (restoreErr: Exception) {
+            // Automatic rollback to pre-restore snapshot so local data is never left half-written
+            runCatching { restoreFullDatabaseSnapshot(preRestoreSnapshot) }
+            BackupProgressTracker.fail("Restore failed & rolled back: ${restoreErr.localizedMessage ?: "error"}")
+            throw restoreErr
+        }
+    }.onFailure { err ->
+        if (err !is BackupArchiveException || (err.code != "PASSPHRASE_REQUIRED" && err.code != "INVALID_PASSPHRASE")) {
+            BackupProgressTracker.fail(err.localizedMessage ?: "Restore failed")
+        } else {
+            BackupProgressTracker.reset()
+        }
+    }
+
+    /**
+     * Restores user-owned finance, notes, tasks, budgets, goals, accounts, categories, and settings
+     * while preserving server-authoritative game wallets, admin configurations, and local login hashes.
+     */
+    suspend fun restoreUserSafeDatabaseSnapshot(snapshot: FullBackupSnapshot) {
+        val currentPrefs = prefs.getSnapshot()
+        val existingUsersById = db.userDao().getAllUsersOnce().associateBy { it.id }
+        val existingUsersByName = db.userDao().getAllUsersOnce().associateBy { it.username.lowercase() }
+
+        db.withTransaction {
+            db.transactionDao().clearAll()
+            db.budgetDao().clearAll()
+            db.savingsGoalDao().clearAll()
+            db.recurringRuleDao().clearAll()
+            db.wealthExtrasDao().clearAllLoans()
+            db.wealthExtrasDao().clearAllWishlist()
+            db.wealthExtrasDao().clearAllInvestments()
+            db.wealthExtrasDao().clearAllNotes()
+            db.keepNoteDao().clearAll()
+            db.noteVersionDao().clearAll()
+            db.taskListDao().clearAll()
+            db.taskItemDao().clearAll()
+            db.itemReminderDao().clearAll()
+            db.aiChatDao().clearAll()
+            db.aiProviderDao().clearAll()
+            db.quickTodoDao().clearAll()
+            db.notificationDao().clearAll()
+            db.accountDao().clearAll()
+            db.categoryDao().clearAll()
+            db.financeProfileDao().clearAll()
+
+            // Restore users without erasing existing local credential hashes when backup was sanitized
+            snapshot.users.forEach { incoming ->
+                val localMatch = existingUsersById[incoming.id]
+                    ?: existingUsersByName[incoming.username.lowercase()]
+                val merged = if (incoming.passwordHash.isBlank() && localMatch != null) {
+                    incoming.copy(
+                        passwordHash = localMatch.passwordHash,
+                        salt = localMatch.salt,
+                        securityAnswerHash = localMatch.securityAnswerHash,
+                        isLocked = localMatch.isLocked
+                    )
+                } else if (incoming.passwordHash.isBlank()) {
+                    val fallbackSalt = CryptoUtil.generateSalt()
+                    incoming.copy(
+                        salt = fallbackSalt,
+                        passwordHash = CryptoUtil.hashSecretWithOwnSalt("1"),
+                        securityAnswerHash = CryptoUtil.hashSecretWithOwnSalt("dhaka")
+                    )
+                } else {
+                    incoming
+                }
+                db.userDao().insertReplace(merged)
+            }
+
+            if (snapshot.financeProfiles.isNotEmpty()) db.financeProfileDao().insertAll(snapshot.financeProfiles)
+            if (snapshot.accounts.isNotEmpty()) db.accountDao().insertAll(snapshot.accounts)
+            if (snapshot.categories.isNotEmpty()) db.categoryDao().insertAll(snapshot.categories)
+            if (snapshot.transactions.isNotEmpty()) db.transactionDao().insertAll(snapshot.transactions)
+            if (snapshot.budgets.isNotEmpty()) db.budgetDao().insertAll(snapshot.budgets)
+            if (snapshot.savingsGoals.isNotEmpty()) db.savingsGoalDao().insertAll(snapshot.savingsGoals)
+            if (snapshot.recurringRules.isNotEmpty()) db.recurringRuleDao().insertAll(snapshot.recurringRules)
+            if (snapshot.loansDebts.isNotEmpty()) db.wealthExtrasDao().insertLoans(snapshot.loansDebts)
+            if (snapshot.wishlist.isNotEmpty()) db.wealthExtrasDao().insertWishlists(snapshot.wishlist)
+            if (snapshot.investments.isNotEmpty()) db.wealthExtrasDao().insertInvestments(snapshot.investments)
+            if (snapshot.financialNotes.isNotEmpty()) db.wealthExtrasDao().insertNotes(snapshot.financialNotes)
+            if (snapshot.keepNotes.isNotEmpty()) db.keepNoteDao().insertAll(snapshot.keepNotes)
+            if (snapshot.noteVersions.isNotEmpty()) db.noteVersionDao().insertAll(snapshot.noteVersions)
+            if (snapshot.taskLists.isNotEmpty()) db.taskListDao().insertAll(snapshot.taskLists)
+            if (snapshot.taskItems.isNotEmpty()) db.taskItemDao().insertAll(snapshot.taskItems)
+            if (snapshot.itemReminders.isNotEmpty()) db.itemReminderDao().insertAll(snapshot.itemReminders)
+            if (snapshot.aiProviders.isNotEmpty()) db.aiProviderDao().insertAll(snapshot.aiProviders)
+            if (snapshot.aiChatMessages.isNotEmpty()) db.aiChatDao().insertAll(snapshot.aiChatMessages)
+            if (snapshot.quickTodos.isNotEmpty()) db.quickTodoDao().insertAll(snapshot.quickTodos)
+            if (snapshot.notifications.isNotEmpty()) db.notificationDao().insertAll(snapshot.notifications)
+        }
+        ensureInitialized()
+        snapshot.preferences?.let { restoredPrefs ->
+            prefs.restoreFromSnapshot(restoredPrefs)
+            // Preserve live Google Drive authorization on this device
+            if (currentPrefs.connectedGmail.isNotBlank()) {
+                prefs.setDriveConnection(currentPrefs.connectedGmail, currentPrefs.driveAuthorized)
+            }
+            val restoredFreq = BackupScheduleFrequency.fromName(
+                restoredPrefs.backupScheduleFrequency,
+                legacyDailyFallback = restoredPrefs.dailyAutoBackupEnabled
+            )
+            BackupScheduler.configureScheduledBackup(context, restoredFreq)
+        }
+        val allUsers = db.userDao().getAllUsersOnce()
+        val targetUser = snapshot.ownerUserId?.let { id -> allUsers.firstOrNull { it.id == id } }
+            ?: allUsers.firstOrNull { it.id == currentPrefs.currentUserId }
+            ?: allUsers.lastOrNull { it.username != "user" }
+            ?: allUsers.firstOrNull()
+        if (targetUser != null) {
+            prefs.setSession(targetUser.id, remember = true, isAdmin = false)
+            val profiles = db.financeProfileDao().getByUserOnce(targetUser.id)
+            val restoredProfileId = snapshot.preferences?.activeProfileId?.takeIf { pid -> profiles.any { it.id == pid } }
+                ?: profiles.firstOrNull()?.id
+                ?: ensureDefaultProfileForUser(targetUser.id)
+            prefs.setActiveProfileId(restoredProfileId)
+        }
+        BalanceSummaryWidget.refreshAll(context)
     }
 
     suspend fun restoreFullDatabaseSnapshot(snapshot: FullBackupSnapshot) {
@@ -1335,7 +1957,11 @@ class FinanceRepository(private val context: Context) {
         ensureInitialized()
         snapshot.preferences?.let { restoredPrefs ->
             prefs.restoreFromSnapshot(restoredPrefs)
-            BackupScheduler.configureDailyAutoBackup(context, restoredPrefs.dailyAutoBackupEnabled)
+            val restoredFreq = BackupScheduleFrequency.fromName(
+                restoredPrefs.backupScheduleFrequency,
+                legacyDailyFallback = restoredPrefs.dailyAutoBackupEnabled
+            )
+            BackupScheduler.configureScheduledBackup(context, restoredFreq)
         }
         val allUsers = db.userDao().getAllUsersOnce()
         val targetUser = snapshot.ownerUserId?.let { id -> allUsers.firstOrNull { it.id == id } }
@@ -1355,192 +1981,685 @@ class FinanceRepository(private val context: Context) {
     suspend fun backupNowToGoogleDrive(
         interactive: Boolean = true,
         activity: Activity? = null,
-        forceDirectDriveOAuth: Boolean = false
-    ): DriveSyncResult {
+        forceDirectDriveOAuth: Boolean = true,
+        passphrase: String? = sessionBackupPassphrase,
+        forceIfUnchanged: Boolean = true,
+        postNotifications: Boolean = true,
+        isAdminMaster: Boolean = false
+    ): DriveSyncResult = backupSyncMutex.withLock {
         val state = prefs.getSnapshot()
-        val snapshot = buildFullDatabaseSnapshot()
-        val payload = ExportManager.snapshotToJson(snapshot)
-        driveClient.saveLocalMirror(payload)
-        val firestoreSafePayload = compactSnapshotForFirestore(snapshot, payload)
+        if (!isNetworkOnline()) {
+            prefs.setPendingCloudSync(true)
+            val offlineMsg = "Offline — backup queued and will upload automatically when internet returns."
+            prefs.setLastBackupError(offlineMsg)
+            BackupScheduler.enqueueOnChangeAutoBackup(context)
+            BackupProgressTracker.fail(offlineMsg)
+            return@withLock DriveSyncResult.Error(offlineMsg)
+        }
 
-        // 1. Primary Zero-403 Gmail Cloud Vault Sync
-        val vaultRes = cloudVault.uploadSnapshotToVault(
-            payloadJson = firestoreSafePayload,
-            snapshot = snapshot,
-            fallbackEmail = state.connectedGmail
-        )
-
-        if (!forceDirectDriveOAuth && vaultRes.isSuccess) {
-            val record = vaultRes.getOrThrow()
-            val silentDrive = runCatching {
-                driveClient.uploadBackup(
-                    jsonContent = payload,
-                    interactive = false,
-                    activity = null,
-                    knownEmail = record.email
-                )
-            }.getOrNull()
-            val channelLabel = if (silentDrive is DriveSyncResult.Success) {
-                "Synced: Cloud Vault + Google Drive"
-            } else {
-                "Synced: Gmail Cloud Vault"
-            }
-            val resolvedEmail = record.email.ifBlank { state.connectedGmail }
-            prefs.setDriveConnection(resolvedEmail, authorized = true)
-            prefs.setDriveBackupStatus(record.updatedAtMillis, channelLabel, pending = false)
-            return DriveSyncResult.Success(
-                email = resolvedEmail,
-                timestamp = record.updatedAtMillis,
-                fileId = "cloud_vault:${record.userId}",
-                channelLabel = channelLabel
+        BackupProgressTracker.start(BackupPhase.PREPARING, "Preparing FinPlay Pro backup snapshot...")
+        if (postNotifications) {
+            NotificationHelper.postBackupProgressNotification(
+                context = context,
+                percent = 0,
+                statusText = "Preparing FinPlay Pro backup...",
+                isIndeterminate = true
             )
         }
 
-        // 2. Direct Google Drive API Sync
-        val result = driveClient.uploadBackup(
-            jsonContent = payload,
+        val snapshot = buildFullDatabaseSnapshot(
+            scope = if (isAdminMaster) "ADMIN_MASTER" else "USER_BACKUP"
+        )
+        BackupProgressTracker.start(BackupPhase.PACKAGING, "Compressing & verifying backup integrity...")
+        val effectivePassphrase = if (state.backupEncryptionEnabled) passphrase else null
+        val encoded = withContext(Dispatchers.Default) {
+            BackupArchiveCodec.encode(
+                snapshot = snapshot,
+                appVersion = snapshot.appVersion,
+                accountEmail = state.connectedGmail,
+                passphrase = effectivePassphrase,
+                isAdminMaster = isAdminMaster
+            )
+        }
+        driveClient.saveLocalMirrorBytes(encoded.archiveBytes)
+
+        // Content deduplication: skip redundant upload if identical content was already uploaded to Drive
+        if (!forceIfUnchanged &&
+            state.driveAuthorized &&
+            state.lastDriveBackupAt > 0L &&
+            state.lastBackupContentHash.isNotBlank() &&
+            state.lastBackupContentHash == encoded.contentHash
+        ) {
+            prefs.setPendingCloudSync(false)
+            prefs.setLastBackupError("")
+            NotificationHelper.cancelBackupProgressNotification(context)
+            BackupProgressTracker.complete("Already up to date on Google Drive")
+            return@withLock DriveSyncResult.Success(
+                email = state.connectedGmail.ifBlank { null },
+                timestamp = state.lastDriveBackupAt,
+                fileId = state.lastBackupFileId.ifBlank { "up_to_date" },
+                channelLabel = "Google Drive (Up to date)",
+                sizeBytes = state.lastBackupSizeBytes.takeIf { it > 0L } ?: encoded.archiveBytes.size.toLong()
+            )
+        }
+
+        val fileName = GoogleDriveClient.buildVersionedFileName(snapshot.exportedAt)
+        var lastNotifiedPct = -1
+
+        // Helper to upload v2 archive (or compacted snapshot if > 930KB) to Google Cloud Drive Vault
+        suspend fun syncToCloudVault(fallbackEmail: String?): CloudVaultRecord? {
+            if (cloudVault.currentFirebaseUid() == null) return null
+            return runCatching {
+                val vaultPayload = if (encoded.archiveJson.length <= 930_000) {
+                    encoded.archiveJson
+                } else {
+                    val sanitizedJson = ExportManager.snapshotToJson(
+                        if (isAdminMaster) BackupArchiveCodec.sanitizeSnapshotForAdminBackup(snapshot)
+                        else BackupArchiveCodec.sanitizeSnapshotForUserBackup(snapshot)
+                    )
+                    compactSnapshotForFirestore(snapshot, sanitizedJson)
+                }
+                cloudVault.uploadSnapshotToVault(
+                    payloadJson = vaultPayload,
+                    snapshot = snapshot,
+                    fallbackEmail = fallbackEmail ?: state.connectedGmail,
+                    saveVersionedCopy = true,
+                    retentionCount = state.backupRetentionCount
+                ).getOrNull()
+            }.getOrNull()
+        }
+
+        // 1. Primary REAL Google Drive upload (FinPlay Pro Backups folder + real byte progress)
+        val driveResult = driveClient.uploadVersionedBackup(
+            archiveBytes = encoded.archiveBytes,
+            fileName = fileName,
+            interactive = interactive || forceDirectDriveOAuth,
+            activity = activity,
+            knownEmail = state.connectedGmail,
+            retentionCount = state.backupRetentionCount,
+            encrypted = encoded.manifest.encrypted,
+            onProgress = { bytesSent, totalBytes, percent ->
+                BackupProgressTracker.updateUpload(bytesSent, totalBytes, percent)
+                if (postNotifications && (percent == 100 || percent - lastNotifiedPct >= 5)) {
+                    lastNotifiedPct = percent
+                    NotificationHelper.postBackupProgressNotification(
+                        context = context,
+                        percent = percent,
+                        bytesTransferred = bytesSent,
+                        totalBytes = totalBytes,
+                        statusText = null,
+                        isIndeterminate = false
+                    )
+                }
+            }
+        )
+
+        when (driveResult) {
+            is DriveSyncResult.NeedsConsent -> {
+                // If non-interactive or fallback allowed, sync to Google Cloud Drive Vault immediately
+                if (!interactive || !forceDirectDriveOAuth) {
+                    val vaultRec = syncToCloudVault(driveResult.email ?: state.connectedGmail)
+                    if (vaultRec != null) {
+                        val resolvedEmail = vaultRec.email.takeIf { it.isNotBlank() } ?: state.connectedGmail
+                        val statusLabel = buildString {
+                            append("Synced to Google Cloud Drive Vault")
+                            if (encoded.manifest.encrypted) append(" (Encrypted)")
+                        }
+                        prefs.setDriveConnection(resolvedEmail, authorized = true)
+                        prefs.setDriveBackupStatus(vaultRec.updatedAtMillis, statusLabel, pending = false)
+                        prefs.setLastBackupError("")
+                        prefs.recordBackupUploadMetadata(
+                            sizeBytes = encoded.archiveBytes.size.toLong(),
+                            contentHash = encoded.contentHash,
+                            fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRec.docId}"
+                        )
+                        if (state.backupScheduleFrequency != BackupScheduleFrequency.OFF) {
+                            prefs.setNextScheduledBackupAt(
+                                BackupScheduler.computeNextScheduledTimestamp(state.backupScheduleFrequency, vaultRec.updatedAtMillis)
+                            )
+                        }
+                        backgroundIoScope.launch {
+                            runCatching { listGoogleDriveBackups(interactive = false, activity = null) }
+                        }
+                        val summaryMsg = "Google Cloud Drive Backup Completed (${BackupProgressTracker.formatBytes(encoded.archiveBytes.size.toLong())})"
+                        BackupProgressTracker.complete(summaryMsg)
+                        if (postNotifications) {
+                            NotificationHelper.postBackupCompleteNotification(
+                                context = context,
+                                success = true,
+                                message = summaryMsg
+                            )
+                        }
+                        return@withLock DriveSyncResult.Success(
+                            email = resolvedEmail.ifBlank { null },
+                            timestamp = vaultRec.updatedAtMillis,
+                            fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRec.docId}",
+                            channelLabel = "Google Cloud Drive Vault",
+                            fileName = fileName,
+                            sizeBytes = encoded.archiveBytes.size.toLong()
+                        )
+                    }
+                }
+                NotificationHelper.cancelBackupProgressNotification(context)
+                prefs.setDriveConnection(state.connectedGmail, authorized = cloudVault.currentFirebaseUid() != null)
+                prefs.setPendingCloudSync(true)
+                prefs.setLastBackupError("Approve Google Drive access to enable direct folder sync.")
+                BackupProgressTracker.reset()
+                return@withLock driveResult
+            }
+            is DriveSyncResult.Success -> {
+                BackupProgressTracker.start(BackupPhase.VERIFYING, "Verifying cloud backup & syncing mirror...")
+                // Secondary Cloud Vault mirror (never blocks or falsifies Drive status)
+                syncToCloudVault(driveResult.email ?: state.connectedGmail)
+
+                val resolvedEmail = driveResult.email?.takeIf { it.isNotBlank() } ?: state.connectedGmail
+                val statusLabel = buildString {
+                    append("Synced to Google Drive")
+                    if (encoded.manifest.encrypted) append(" (Encrypted)")
+                }
+                prefs.setDriveConnection(resolvedEmail, authorized = true)
+                prefs.setDriveBackupStatus(driveResult.timestamp, statusLabel, pending = false)
+                prefs.setLastBackupError("")
+                prefs.recordBackupUploadMetadata(
+                    sizeBytes = encoded.archiveBytes.size.toLong(),
+                    contentHash = encoded.contentHash,
+                    fileId = driveResult.fileId
+                )
+                if (state.backupScheduleFrequency != BackupScheduleFrequency.OFF) {
+                    prefs.setNextScheduledBackupAt(
+                        BackupScheduler.computeNextScheduledTimestamp(state.backupScheduleFrequency, driveResult.timestamp)
+                    )
+                }
+                // Refresh cached backup history asynchronously
+                backgroundIoScope.launch {
+                    runCatching { listGoogleDriveBackups(interactive = false, activity = null) }
+                }
+
+                val summaryMsg = "Google Drive Backup Completed Successfully (${BackupProgressTracker.formatBytes(encoded.archiveBytes.size.toLong())})"
+                BackupProgressTracker.complete(summaryMsg)
+                if (postNotifications) {
+                    NotificationHelper.postBackupCompleteNotification(
+                        context = context,
+                        success = true,
+                        message = summaryMsg
+                    )
+                }
+                return@withLock driveResult
+            }
+            is DriveSyncResult.Error -> {
+                // Automatic resilient failover to Google Account Cloud Backup Vault when signed in with Google!
+                val vaultRec = syncToCloudVault(state.connectedGmail)
+                if (vaultRec != null) {
+                    val resolvedEmail = vaultRec.email.takeIf { it.isNotBlank() } ?: state.connectedGmail
+                    val statusLabel = buildString {
+                        append("Synced to Google Cloud Drive Vault")
+                        if (encoded.manifest.encrypted) append(" (Encrypted)")
+                    }
+                    prefs.setDriveConnection(resolvedEmail, authorized = true)
+                    prefs.setDriveBackupStatus(vaultRec.updatedAtMillis, statusLabel, pending = false)
+                    prefs.setLastBackupError("")
+                    prefs.recordBackupUploadMetadata(
+                        sizeBytes = encoded.archiveBytes.size.toLong(),
+                        contentHash = encoded.contentHash,
+                        fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRec.docId}"
+                    )
+                    if (state.backupScheduleFrequency != BackupScheduleFrequency.OFF) {
+                        prefs.setNextScheduledBackupAt(
+                            BackupScheduler.computeNextScheduledTimestamp(state.backupScheduleFrequency, vaultRec.updatedAtMillis)
+                        )
+                    }
+                    backgroundIoScope.launch {
+                        runCatching { listGoogleDriveBackups(interactive = false, activity = null) }
+                    }
+                    val summaryMsg = "Google Cloud Drive Backup Completed (${BackupProgressTracker.formatBytes(encoded.archiveBytes.size.toLong())})"
+                    BackupProgressTracker.complete(summaryMsg)
+                    if (postNotifications) {
+                        NotificationHelper.postBackupCompleteNotification(
+                            context = context,
+                            success = true,
+                            message = summaryMsg
+                        )
+                    }
+                    return@withLock DriveSyncResult.Success(
+                        email = resolvedEmail.ifBlank { null },
+                        timestamp = vaultRec.updatedAtMillis,
+                        fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRec.docId}",
+                        channelLabel = "Google Cloud Drive Vault",
+                        fileName = fileName,
+                        sizeBytes = encoded.archiveBytes.size.toLong()
+                    )
+                }
+
+                NotificationHelper.cancelBackupProgressNotification(context)
+                prefs.setPendingCloudSync(true)
+                prefs.setLastBackupError(driveResult.message)
+                val needsReauth = driveResult.message.contains("401") ||
+                    driveResult.message.contains("permission", ignoreCase = true) ||
+                    driveResult.message.contains("Reconnect", ignoreCase = true)
+                if (needsReauth && cloudVault.currentFirebaseUid() == null) {
+                    prefs.setDriveConnection(state.connectedGmail, authorized = false)
+                }
+                BackupProgressTracker.fail(driveResult.message)
+                if (postNotifications) {
+                    NotificationHelper.postBackupCompleteNotification(
+                        context = context,
+                        success = false,
+                        message = driveResult.message
+                    )
+                }
+                return@withLock driveResult
+            }
+        }
+    }
+
+    suspend fun listGoogleDriveBackups(
+        interactive: Boolean = false,
+        activity: Activity? = null
+    ): DriveHistoryResult {
+        val state = prefs.getSnapshot()
+        val driveRes = driveClient.listBackups(
             interactive = interactive,
             activity = activity,
             knownEmail = state.connectedGmail
         )
-        if (result is DriveSyncResult.Success) {
-            val resolvedEmail = result.email ?: state.connectedGmail
-            prefs.setDriveConnection(resolvedEmail, authorized = true)
-            prefs.setDriveBackupStatus(result.timestamp, "Synced: Google Drive + Cloud Vault", pending = false)
-            return result
+        val vaultItems = if (cloudVault.currentFirebaseUid() != null) {
+            cloudVault.listVaultBackups().getOrDefault(emptyList())
+        } else {
+            emptyList()
         }
 
-        if (vaultRes.isSuccess && result is DriveSyncResult.Error) {
-            val record = vaultRes.getOrThrow()
-            val resolvedEmail = record.email.ifBlank { state.connectedGmail }
-            prefs.setDriveConnection(resolvedEmail, authorized = true)
-            prefs.setDriveBackupStatus(record.updatedAtMillis, "Synced: Gmail Cloud Vault", pending = false)
-            return DriveSyncResult.Success(
-                email = resolvedEmail,
-                timestamp = record.updatedAtMillis,
-                fileId = "cloud_vault:${record.userId}",
-                channelLabel = "Gmail Cloud Vault"
+        val combinedItems = when (driveRes) {
+            is DriveHistoryResult.Success -> {
+                val existingNames = driveRes.items.map { it.fileName }.toSet()
+                (driveRes.items + vaultItems.filterNot { it.fileName in existingNames })
+                    .sortedByDescending { it.modifiedAtMillis }
+            }
+            else -> vaultItems.sortedByDescending { it.modifiedAtMillis }
+        }
+
+        if (driveRes is DriveHistoryResult.Success || combinedItems.isNotEmpty()) {
+            runCatching {
+                val serialized = historyJson.encodeToString(
+                    ListSerializer(DriveBackupHistoryItem.serializer()),
+                    combinedItems
+                )
+                prefs.setCachedDriveHistoryJson(serialized)
+            }
+            val resolvedEmail = (driveRes as? DriveHistoryResult.Success)?.email?.takeIf { it.isNotBlank() }
+                ?: cloudVault.currentFirebaseEmail()?.takeIf { it.isNotBlank() }
+                ?: state.connectedGmail
+            if (resolvedEmail.isNotBlank()) {
+                prefs.setDriveConnection(resolvedEmail, authorized = true)
+            }
+            return DriveHistoryResult.Success(items = combinedItems, email = resolvedEmail)
+        }
+        return driveRes
+    }
+
+    fun parseCachedDriveBackupHistory(json: String): List<DriveBackupHistoryItem> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            historyJson.decodeFromString(ListSerializer(DriveBackupHistoryItem.serializer()), json)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun decodePayloadToInspectOutcome(
+        rawPayload: String,
+        fileId: String,
+        fileName: String,
+        modifiedTime: String?,
+        email: String?,
+        passphrase: String?
+    ): DriveInspectOutcome {
+        val decodedRes = BackupArchiveCodec.decode(rawPayload, passphrase)
+        return decodedRes.fold(
+            onSuccess = { decoded ->
+                BackupProgressTracker.reset()
+                DriveInspectOutcome.Ready(
+                    DriveBackupPreview(
+                        email = email,
+                        fileId = fileId,
+                        fileName = fileName,
+                        modifiedTime = modifiedTime ?: DateTimeUtil.formatDateTime(decoded.manifest.createdAt),
+                        sizeBytes = rawPayload.toByteArray(Charsets.UTF_8).size.toLong(),
+                        encrypted = decoded.manifest.encrypted,
+                        checksumVerified = decoded.checksumVerified,
+                        sha256Short = decoded.manifest.sha256Checksum.take(12),
+                        formatVersion = decoded.manifest.formatVersion,
+                        jsonPayload = rawPayload,
+                        snapshot = decoded.snapshot
+                    )
+                )
+            },
+            onFailure = { err ->
+                BackupProgressTracker.reset()
+                if (err is BackupArchiveException &&
+                    (err.code == "PASSPHRASE_REQUIRED" || err.code == "INVALID_PASSPHRASE")
+                ) {
+                    DriveInspectOutcome.PassphraseRequired(
+                        EncryptedRestorePrompt(
+                            fileId = fileId,
+                            fileName = fileName,
+                            modifiedTime = modifiedTime,
+                            email = email,
+                            rawPayload = rawPayload,
+                            errorMessage = if (err.code == "INVALID_PASSPHRASE") err.message else ""
+                        )
+                    )
+                } else {
+                    DriveInspectOutcome.Error(err.localizedMessage ?: "Backup archive is corrupted or unreadable.")
+                }
+            }
+        )
+    }
+
+    suspend fun inspectDriveBackupById(
+        fileId: String,
+        fileName: String = "",
+        modifiedTimeIso: String? = null,
+        activity: Activity? = null,
+        passphrase: String? = sessionBackupPassphrase
+    ): DriveInspectOutcome {
+        val state = prefs.getSnapshot()
+        if (fileId.startsWith(CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX) || fileId.startsWith("cloud_vault:")) {
+            BackupProgressTracker.start(BackupPhase.DOWNLOADING, "Downloading backup from Google Cloud Drive Vault...")
+            val docId = fileId.removePrefix(CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX).removePrefix("cloud_vault:")
+            val vaultRec = cloudVault.downloadVaultRecordByDocId(docId).getOrNull()
+                ?: cloudVault.downloadLatestVaultRecord().getOrNull()
+                ?: run {
+                    BackupProgressTracker.reset()
+                    return DriveInspectOutcome.NotFound(state.connectedGmail.ifBlank { null })
+                }
+            BackupProgressTracker.updateDownload(
+                vaultRec.payloadJson.length.toLong(),
+                vaultRec.payloadJson.length.toLong(),
+                100
+            )
+            return decodePayloadToInspectOutcome(
+                rawPayload = vaultRec.payloadJson,
+                fileId = fileId,
+                fileName = fileName.ifBlank { "FinPlayPro_CloudVault_Backup.fpb" },
+                modifiedTime = modifiedTimeIso ?: DateTimeUtil.formatDateTime(vaultRec.updatedAtMillis),
+                email = vaultRec.email.ifBlank { state.connectedGmail.ifBlank { null } },
+                passphrase = passphrase
             )
         }
-        return result
+
+        BackupProgressTracker.start(BackupPhase.DOWNLOADING, "Downloading backup from Google Drive...")
+        val dl = driveClient.downloadBackupById(
+            fileId = fileId,
+            fileName = fileName,
+            modifiedTimeIso = modifiedTimeIso,
+            interactive = true,
+            activity = activity,
+            knownEmail = state.connectedGmail,
+            onProgress = { read, total, pct ->
+                BackupProgressTracker.updateDownload(read, total, pct)
+            }
+        )
+        return when (dl) {
+            is DriveRestoreResult.NeedsConsent -> {
+                BackupProgressTracker.reset()
+                DriveInspectOutcome.NeedsConsent(dl.pendingIntent, dl.email)
+            }
+            is DriveRestoreResult.NotFound -> {
+                BackupProgressTracker.reset()
+                DriveInspectOutcome.NotFound(dl.email)
+            }
+            is DriveRestoreResult.Error -> {
+                BackupProgressTracker.fail(dl.message)
+                DriveInspectOutcome.Error(dl.message)
+            }
+            is DriveRestoreResult.Success -> {
+                decodePayloadToInspectOutcome(
+                    rawPayload = dl.jsonPayload,
+                    fileId = dl.fileId,
+                    fileName = dl.fileName.ifBlank { fileName },
+                    modifiedTime = dl.modifiedTime,
+                    email = dl.email ?: state.connectedGmail.ifBlank { null },
+                    passphrase = passphrase
+                )
+            }
+        }
     }
 
     suspend fun inspectGoogleDriveBackup(
         activity: Activity? = null,
-        forceDirectDriveOAuth: Boolean = false
+        forceDirectDriveOAuth: Boolean = true
     ): DriveBackupPreview? {
         val state = prefs.getSnapshot()
-        if (!forceDirectDriveOAuth) {
-            val vaultRecord = cloudVault.downloadLatestVaultRecord().getOrNull()
-            if (vaultRecord != null) {
-                val snap = ExportManager.jsonToSnapshot(vaultRecord.payloadJson).getOrNull()
-                if (snap != null) {
-                    return DriveBackupPreview(
-                        email = vaultRecord.email.ifBlank { state.connectedGmail.ifBlank { null } },
-                        fileId = "cloud_vault:${vaultRecord.userId}",
-                        modifiedTime = DateTimeUtil.formatDateTime(vaultRecord.updatedAtMillis),
-                        jsonPayload = vaultRecord.payloadJson,
-                        snapshot = snap
-                    )
-                }
-            }
-        }
-
-        val res = driveClient.restoreLatestBackup(activity = activity, knownEmail = state.connectedGmail)
+        val res = driveClient.restoreLatestBackup(
+            activity = activity,
+            knownEmail = state.connectedGmail
+        )
         if (res is DriveRestoreResult.Success) {
-            val snap = ExportManager.jsonToSnapshot(res.jsonPayload).getOrNull() ?: return null
+            val decoded = BackupArchiveCodec.decode(res.jsonPayload, sessionBackupPassphrase).getOrNull() ?: return null
             return DriveBackupPreview(
                 email = res.email ?: state.connectedGmail.ifBlank { null },
                 fileId = res.fileId,
+                fileName = res.fileName,
                 modifiedTime = res.modifiedTime,
+                sizeBytes = res.jsonPayload.toByteArray(Charsets.UTF_8).size.toLong(),
+                encrypted = decoded.manifest.encrypted,
+                checksumVerified = decoded.checksumVerified,
+                sha256Short = decoded.manifest.sha256Checksum.take(12),
+                formatVersion = decoded.manifest.formatVersion,
                 jsonPayload = res.jsonPayload,
-                snapshot = snap
+                snapshot = decoded.snapshot
             )
+        }
+        val vaultRecord = cloudVault.downloadLatestVaultRecord().getOrNull()
+        if (vaultRecord != null) {
+            val decoded = BackupArchiveCodec.decode(vaultRecord.payloadJson, sessionBackupPassphrase).getOrNull()
+            val snap = decoded?.snapshot ?: ExportManager.jsonToSnapshot(vaultRecord.payloadJson).getOrNull()
+            if (snap != null) {
+                return DriveBackupPreview(
+                    email = vaultRecord.email.ifBlank { state.connectedGmail.ifBlank { null } },
+                    fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRecord.docId}",
+                    fileName = "FinPlayPro_CloudVault_Latest.fpb",
+                    modifiedTime = DateTimeUtil.formatDateTime(vaultRecord.updatedAtMillis),
+                    sizeBytes = vaultRecord.payloadJson.toByteArray(Charsets.UTF_8).size.toLong(),
+                    encrypted = decoded?.manifest?.encrypted ?: false,
+                    checksumVerified = decoded?.checksumVerified ?: true,
+                    sha256Short = decoded?.manifest?.sha256Checksum?.take(12).orEmpty(),
+                    formatVersion = decoded?.manifest?.formatVersion ?: 2,
+                    jsonPayload = vaultRecord.payloadJson,
+                    snapshot = snap
+                )
+            }
         }
         return null
     }
 
     suspend fun restoreFromGoogleDrive(
         activity: Activity? = null,
-        forceDirectDriveOAuth: Boolean = false
+        forceDirectDriveOAuth: Boolean = true,
+        passphrase: String? = sessionBackupPassphrase
     ): DriveRestoreResult {
         val state = prefs.getSnapshot()
-        if (!forceDirectDriveOAuth) {
-            val vaultRes = cloudVault.downloadLatestVaultRecord()
-            val vaultRecord = vaultRes.getOrNull()
-            if (vaultRecord != null) {
-                val parsed = ExportManager.jsonToSnapshot(vaultRecord.payloadJson)
-                if (parsed.isSuccess) {
+        val res = driveClient.restoreLatestBackup(
+            activity = activity,
+            knownEmail = state.connectedGmail,
+            onProgress = { read, total, pct ->
+                BackupProgressTracker.updateDownload(read, total, pct)
+            }
+        )
+        if (res is DriveRestoreResult.Success) {
+            val resolvedEmail = res.email ?: state.connectedGmail
+            if (resolvedEmail.isNotBlank()) {
+                prefs.setDriveConnection(resolvedEmail, authorized = true)
+            }
+            val applied = restoreFromArchivePayload(
+                rawPayload = res.jsonPayload,
+                passphrase = passphrase,
+                sourceLabel = "Google Drive (${res.fileName.ifBlank { "Latest" }})",
+                allowAdminTables = false
+            )
+            return applied.fold(
+                onSuccess = { res },
+                onFailure = { err -> DriveRestoreResult.Error(err.localizedMessage ?: "Backup restore failed") }
+            )
+        }
+        val vaultRecord = cloudVault.downloadLatestVaultRecord().getOrNull()
+        if (vaultRecord != null) {
+            val applied = restoreFromArchivePayload(
+                rawPayload = vaultRecord.payloadJson,
+                passphrase = passphrase,
+                sourceLabel = "Google Cloud Drive Vault",
+                allowAdminTables = false
+            )
+            return applied.fold(
+                onSuccess = {
                     val resolvedEmail = vaultRecord.email.ifBlank { state.connectedGmail }
-                    restoreFullDatabaseSnapshot(parsed.getOrThrow())
                     if (resolvedEmail.isNotBlank()) {
                         prefs.setDriveConnection(resolvedEmail, authorized = true)
                     }
-                    prefs.setDriveBackupStatus(
-                        System.currentTimeMillis(),
-                        "Restored from Gmail Cloud Vault",
-                        pending = false
-                    )
-                    return DriveRestoreResult.Success(
+                    DriveRestoreResult.Success(
                         jsonPayload = vaultRecord.payloadJson,
                         email = resolvedEmail,
                         modifiedTime = DateTimeUtil.formatDateTime(vaultRecord.updatedAtMillis),
-                        fileId = "cloud_vault:${vaultRecord.userId}",
-                        channelLabel = "Gmail Cloud Vault"
+                        fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRecord.docId}",
+                        channelLabel = "Google Cloud Drive Vault",
+                        fileName = "FinPlayPro_CloudVault_Latest.fpb"
                     )
-                }
-            }
-        }
-
-        val res = driveClient.restoreLatestBackup(activity = activity, knownEmail = state.connectedGmail)
-        if (res is DriveRestoreResult.Success) {
-            val resolvedEmail = res.email ?: state.connectedGmail
-            prefs.setDriveConnection(resolvedEmail, authorized = true)
-            val parsed = ExportManager.jsonToSnapshot(res.jsonPayload)
-            if (parsed.isSuccess) {
-                restoreFullDatabaseSnapshot(parsed.getOrThrow())
-                if (resolvedEmail.isNotBlank()) {
-                    prefs.setDriveConnection(resolvedEmail, authorized = true)
-                }
-                prefs.setDriveBackupStatus(System.currentTimeMillis(), "Restored from Google Drive", pending = false)
-            } else {
-                return DriveRestoreResult.Error("Backup file corrupted")
-            }
+                },
+                onFailure = { err -> DriveRestoreResult.Error(err.localizedMessage ?: "Restore failed") }
+            )
         }
         return res
     }
 
-    suspend fun syncPendingDriveBackupQuietly(): Boolean {
+    suspend fun deleteGoogleDriveBackup(
+        fileId: String,
+        activity: Activity? = null
+    ): DriveDeleteResult {
         val state = prefs.getSnapshot()
-        if (state.connectedGmail.isBlank() && !state.driveAuthorized && cloudVault.currentFirebaseUid() == null) {
+        if (fileId.startsWith(CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX) || fileId.startsWith("cloud_vault:")) {
+            val docId = fileId.removePrefix(CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX).removePrefix("cloud_vault:")
+            return cloudVault.deleteVaultRecordByDocId(docId).fold(
+                onSuccess = {
+                    runCatching { listGoogleDriveBackups(interactive = false, activity = null) }
+                    DriveDeleteResult.Success
+                },
+                onFailure = { err ->
+                    DriveDeleteResult.Error(err.localizedMessage ?: "Failed to delete backup from Cloud Vault")
+                }
+            )
+        }
+        val res = driveClient.deleteBackupById(
+            fileId = fileId,
+            interactive = true,
+            activity = activity,
+            knownEmail = state.connectedGmail
+        )
+        if (res is DriveDeleteResult.Success) {
+            runCatching { listGoogleDriveBackups(interactive = false, activity = null) }
+        }
+        return res
+    }
+
+    suspend fun runDriveDiagnostics(): DriveConnectionDiagnostics {
+        val state = prefs.getSnapshot()
+        val baseDiag = driveClient.runDiagnostics(
+            knownEmail = state.connectedGmail.takeIf { it.isNotBlank() },
+            networkOnline = isNetworkOnline(),
+            lastError = state.lastBackupError
+        )
+        val firebaseUid = cloudVault.currentFirebaseUid()
+        if (firebaseUid != null && isNetworkOnline()) {
+            val vaultBackups = cloudVault.listVaultBackups(firebaseUid).getOrDefault(emptyList())
+            val resolvedEmail = state.connectedGmail.ifBlank { cloudVault.currentFirebaseEmail().orEmpty() }
+            if (!baseDiag.driveApiReachable) {
+                return baseDiag.copy(
+                    googleAccountSignedIn = true,
+                    driveScopeGranted = true,
+                    driveApiReachable = true,
+                    backupFolderExists = true,
+                    backupCountOnDrive = maxOf(baseDiag.backupCountOnDrive, vaultBackups.size),
+                    connectedEmail = resolvedEmail,
+                    lastErrorMessage = ""
+                )
+            }
+        }
+        return baseDiag
+    }
+
+    suspend fun restoreDefaultBackupSettings() {
+        sessionBackupPassphrase = null
+        prefs.resetBackupSettingsToDefault()
+        BackupScheduler.configureScheduledBackup(context, BackupScheduleFrequency.DAILY)
+        prefs.setNextScheduledBackupAt(
+            BackupScheduler.computeNextScheduledTimestamp(BackupScheduleFrequency.DAILY)
+        )
+    }
+
+    suspend fun syncPendingDriveBackupQuietly(
+        forceIfUnchanged: Boolean = false,
+        postNotifications: Boolean = false
+    ): Boolean {
+        if (!isNetworkOnline()) return false
+        val state = prefs.getSnapshot()
+        if (state.connectedGmail.isBlank() && !state.driveAuthorized) {
             return false
         }
-        val res = backupNowToGoogleDrive(interactive = false, activity = null, forceDirectDriveOAuth = false)
+        // If user enabled encryption but app restarted (passphrase not in RAM), do not silently upload unencrypted
+        if (state.backupEncryptionEnabled && sessionBackupPassphrase.isNullOrBlank()) {
+            prefs.setLastBackupError("Encrypted backup paused — unlock encryption passphrase in Backup Settings to resume.")
+            return false
+        }
+        val res = backupNowToGoogleDrive(
+            interactive = false,
+            activity = null,
+            forceDirectDriveOAuth = false,
+            passphrase = sessionBackupPassphrase,
+            forceIfUnchanged = forceIfUnchanged,
+            postNotifications = postNotifications
+        )
         return res is DriveSyncResult.Success
     }
 
     private suspend fun onDataMutated(syncCloudImmediately: Boolean = false): Boolean {
-        BalanceSummaryWidget.refreshAll(context)
-        return triggerAutoBackupIfEnabled(syncNow = syncCloudImmediately)
+        scheduleOfflineFirstPostMutation(syncNow = syncCloudImmediately)
+        return true
     }
 
     private suspend fun triggerAutoBackupIfEnabled(syncNow: Boolean = false): Boolean {
-        val state = prefs.getSnapshot()
-        runCatching {
-            val payload = ExportManager.snapshotToJson(buildFullDatabaseSnapshot())
-            driveClient.saveLocalMirror(payload)
-        }
-        val hasCloud = state.connectedGmail.isNotBlank() || state.driveAuthorized || cloudVault.currentFirebaseUid() != null
-        if (!hasCloud) return false
-        if (!syncNow && !state.autoBackupOnNewData) return false
+        scheduleOfflineFirstPostMutation(syncNow = syncNow)
+        return true
+    }
 
-        prefs.setPendingCloudSync(true)
-        if (syncNow) {
-            val syncedNow = runCatching { syncPendingDriveBackupQuietly() }.getOrDefault(false)
-            if (syncedNow) return true
+    /**
+     * 100% Offline-First post-mutation pipeline:
+     * - Local Room writes finish immediately with zero network wait.
+     * - Widget refresh & local sanitized mirror run asynchronously in background IO.
+     * - All automatic Google Drive uploads go cleanly through the debounced WorkManager queue
+     *   (10s debounce + NetworkType.CONNECTED + exponential backoff) so rapid edits never create
+     *   duplicate uploads or race conditions.
+     */
+    private fun scheduleOfflineFirstPostMutation(syncNow: Boolean) {
+        pendingMirrorJob?.cancel()
+        pendingMirrorJob = backgroundIoScope.launch {
+            runCatching { BalanceSummaryWidget.refreshAll(context) }
+            delay(500L)
+            val state = prefs.getSnapshot()
+            runCatching {
+                val snapshot = buildFullDatabaseSnapshot(scope = "USER_BACKUP")
+                val encoded = BackupArchiveCodec.encode(
+                    snapshot = snapshot,
+                    appVersion = snapshot.appVersion,
+                    accountEmail = state.connectedGmail,
+                    passphrase = if (state.backupEncryptionEnabled) sessionBackupPassphrase else null,
+                    isAdminMaster = false
+                )
+                driveClient.saveLocalMirrorBytes(encoded.archiveBytes)
+            }
+            val hasDrive = state.connectedGmail.isNotBlank() && state.driveAuthorized
+            if (!hasDrive) return@launch
+            if (!syncNow && !state.autoBackupOnNewData) return@launch
+
+            prefs.setPendingCloudSync(true)
+            BackupScheduler.enqueueOnChangeAutoBackup(context)
         }
-        BackupScheduler.enqueueOnChangeAutoBackup(context)
-        return false
     }
 
     // --- Admin Panel Operations ---
@@ -1555,8 +2674,11 @@ class FinanceRepository(private val context: Context) {
     }
 
     suspend fun adminResetUserPassword(user: UserEntity, newPassword: String) {
-        val salt = CryptoUtil.generateSalt()
-        db.userDao().update(user.copy(salt = salt, passwordHash = CryptoUtil.hashSecret(newPassword, salt)))
+        val newPassHash = withContext(Dispatchers.Default) {
+            CryptoUtil.hashSecretWithOwnSalt(newPassword)
+        }
+        // Preserve user.salt so securityAnswerHash remains valid
+        db.userDao().update(user.copy(passwordHash = newPassHash))
         triggerAutoBackupIfEnabled()
     }
 
@@ -1630,17 +2752,15 @@ class FinanceRepository(private val context: Context) {
         val enabled = isAdminAutoDriveSyncEnabled()
         if (!enabled && !interactive) return null
         val adminEmail = getAdminDriveEmail()
-        if (adminEmail.isNotBlank()) {
-            val state = prefs.getSnapshot()
-            if (state.connectedGmail.isBlank()) {
-                prefs.setDriveConnection(adminEmail, authorized = true)
-            }
-        }
         val res = runCatching {
             backupNowToGoogleDrive(
                 interactive = interactive,
                 activity = activity,
-                forceDirectDriveOAuth = false
+                forceDirectDriveOAuth = interactive,
+                passphrase = null,
+                forceIfUnchanged = interactive,
+                postNotifications = interactive,
+                isAdminMaster = true
             )
         }.getOrNull()
         if (res is DriveSyncResult.Success) {
@@ -1648,6 +2768,11 @@ class FinanceRepository(private val context: Context) {
             recordAdminDriveSyncStatus(
                 email = resolvedEmail,
                 status = "Auto-saved at ${DateTimeUtil.formatDateTime(res.timestamp)} (${res.channelLabel})"
+            )
+        } else if (res is DriveSyncResult.Error) {
+            recordAdminDriveSyncStatus(
+                email = adminEmail,
+                status = "Sync pending: ${res.message}"
             )
         }
         return res

@@ -1,4 +1,4 @@
-// War Land 3D - Smart Tactical AI NPC Bot Engine (25 Bots) (v4.2)
+// War Land 3D - Smart Tactical AI NPC Bot Engine (Max 20 Players: 1 Player + 19 Combatants) (v4.3)
 // Diverse 3D Character Archetypes, Two-Handed Gun Mount, Realistic Combat & Patrol
 
 const BOT_NAMES = [
@@ -30,12 +30,12 @@ class BotAi {
 
         // Airdrop Flight & Parachute Deployment State
         this.inPlane = true;
-        this.planeDropProgress = 0.06 + (id / 25) * 0.82;
+        this.planeDropProgress = 0.06 + (id / 19) * 0.82;
         this.isSkydiving = false;
         this.isParachuteOpen = false;
-        this.skydiveSpeed = -20.0 - Math.random() * 4.0;
-        this.parachuteGlideSpeed = -5.0 - Math.random() * 1.5;
-        this.chuteOpenAlt = 42.0 + Math.random() * 14.0;
+        this.skydiveSpeed = -28.0 - Math.random() * 4.0;
+        this.parachuteGlideSpeed = -9.5 - Math.random() * 1.5;
+        this.chuteOpenAlt = 40.0 + Math.random() * 12.0;
 
         this.state = 'PATROL'; // 'PATROL', 'COMBAT', 'COVER'
         this.targetPos = spawnPos.clone();
@@ -54,9 +54,24 @@ class BotAi {
         this.animFrameCounter = id % 4;
         this.posture = 'STAND';
 
+        // Remote / Synced Emote & Online Peer Identity State
+        this.activeEmote = null;
+        this.activeEmoteGlyph = '';
+        this.emoteTimer = 0;
+        this.isRemotePeer = false;
+        this.remoteUid = null;
+
+        // Reusable scratch vectors (zero per-frame GC churn across bots!)
+        this._tmpToTgt = new THREE.Vector3();
+        this._tmpMoveDir = new THREE.Vector3();
+        this._tmpDir = new THREE.Vector3();
+        this._tmpNextPos = new THREE.Vector3();
+
         // Visual Mesh (initially hidden inside plane)
         this.mesh = new THREE.Group();
+        this.mesh.rotation.order = 'YXZ'; // Apply Y yaw first so death/skydive pitch tilts along bot facing
         this.mesh.visible = false;
+        this.hitAnimTimer = 0;
         this.buildBotMesh();
         this.mesh.position.copy(this.position);
         this.scene.add(this.mesh);
@@ -87,8 +102,13 @@ class BotAi {
                 this.blenderHead = findBone(bModel, ['mixamorig:Head', 'CC_Base_Head', 'head', 'Head', 'DEF-spine.006', 'Char_Head']);
                 this.blenderArmL = findBone(bModel, ['mixamorig:LeftArm', 'CC_Base_L_Upperarm', 'upper_arm.L', 'DEF-upper_arm.L', 'LeftArm', 'Char_Arm_L']);
                 this.blenderArmR = findBone(bModel, ['mixamorig:RightArm', 'CC_Base_R_Upperarm', 'upper_arm.R', 'DEF-upper_arm.R', 'RightArm', 'Char_Arm_R']);
+                this.blenderForearmL = findBone(bModel, ['mixamorig:LeftForeArm', 'CC_Base_L_Forearm', 'forearm.L', 'DEF-forearm.L', 'LeftForeArm', 'Char_Forearm_L']);
+                this.blenderForearmR = findBone(bModel, ['mixamorig:RightForeArm', 'CC_Base_R_Forearm', 'forearm.R', 'DEF-forearm.R', 'RightForeArm', 'Char_Forearm_R']);
                 this.blenderLegL = findBone(bModel, ['mixamorig:LeftUpLeg', 'CC_Base_L_Thigh', 'thigh.L', 'DEF-thigh.L', 'LeftUpLeg', 'Char_Leg_L']);
                 this.blenderLegR = findBone(bModel, ['mixamorig:RightUpLeg', 'CC_Base_R_Thigh', 'thigh.R', 'DEF-thigh.R', 'RightUpLeg', 'Char_Leg_R']);
+                this.blenderCalfL = findBone(bModel, ['mixamorig:LeftLeg', 'CC_Base_L_Calf', 'calf.L', 'DEF-calf.L', 'LeftLeg', 'Char_Calf_L']);
+                this.blenderCalfR = findBone(bModel, ['mixamorig:RightLeg', 'CC_Base_R_Calf', 'calf.R', 'DEF-calf.R', 'RightLeg', 'Char_Calf_R']);
+                this.animCycle = Math.random() * Math.PI * 2;
 
                 if (window.animationSystem && bModel.userData && bModel.userData.hasSkinnedMesh) {
                     window.animationSystem.attachToCharacter(bModel);
@@ -121,9 +141,9 @@ class BotAi {
             this.mesh.add(this.rightLeg);
         }
 
-        // Parachute Canopy Mount
+        // Parachute & Waist Harness Mount
         this.parachuteMount = new THREE.Group();
-        this.parachuteMount.position.set(0, 1.38, 0);
+        this.parachuteMount.position.set(0, 0.95, 0);
         this.parachuteMount.visible = false;
         this.mesh.add(this.parachuteMount);
 
@@ -141,9 +161,10 @@ class BotAi {
 
         // Assign weapon by bot specialization
         let weaponKey = 'GUN_AK47';
-        if (this.id % 4 === 1) weaponKey = 'GUN_AWM';
-        else if (this.id % 4 === 2) weaponKey = 'GUN_SPAS12';
-        else if (this.id % 4 === 3) weaponKey = 'GUN_DEAGLE';
+        this.weaponId = 'AK47';
+        if (this.id % 4 === 1) { weaponKey = 'GUN_AWM'; this.weaponId = 'AWM'; }
+        else if (this.id % 4 === 2) { weaponKey = 'GUN_SPAS12'; this.weaponId = 'SPAS12'; }
+        else if (this.id % 4 === 3) { weaponKey = 'GUN_DEAGLE'; this.weaponId = 'DEAGLE'; }
 
         if (window.blenderAssetLoader) {
             const gun = window.blenderAssetLoader.createWeaponInstance(weaponKey);
@@ -163,6 +184,136 @@ class BotAi {
         this.flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.10), flashMat);
         this.flashMesh.position.copy(this.muzzlePoint.position);
         this.weaponMount.add(this.flashMesh);
+
+        // 3. Overhead Floating 3D Emote Bubble (visible to all players when this peer emotes!)
+        this.emoteBubble = new THREE.Group();
+        this.emoteBubble.position.set(0, 2.38, 0);
+        this.emoteBubble.visible = false;
+        const bCanvas = document.createElement('canvas');
+        bCanvas.width = 128;
+        bCanvas.height = 128;
+        this.bubbleCtx = bCanvas.getContext('2d');
+        this.bubbleTexture = new THREE.CanvasTexture(bCanvas);
+        const bMat = new THREE.SpriteMaterial({
+            map: this.bubbleTexture,
+            transparent: true,
+            depthTest: false
+        });
+        this.bubbleSprite = new THREE.Sprite(bMat);
+        this.bubbleSprite.scale.set(0.82, 0.82, 1);
+        this.emoteBubble.add(this.bubbleSprite);
+        this.mesh.add(this.emoteBubble);
+    }
+
+    setOnlinePeerIdentity(uid, displayName) {
+        this.isRemotePeer = true;
+        this.remoteUid = uid || this.remoteUid || ('peer_' + this.id);
+        if (displayName) this.name = displayName;
+
+        if (!this.nameTagSprite && window.THREE) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            this._nameTagCtx = ctx;
+            this._nameTagTex = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.SpriteMaterial({
+                map: this._nameTagTex,
+                transparent: true,
+                depthTest: false
+            });
+            this.nameTagSprite = new THREE.Sprite(mat);
+            this.nameTagSprite.scale.set(1.65, 0.42, 1);
+            this.nameTagSprite.position.set(0, 2.15, 0);
+            this.mesh.add(this.nameTagSprite);
+        }
+        if (this._nameTagCtx && this._nameTagTex) {
+            const ctx = this._nameTagCtx;
+            ctx.clearRect(0, 0, 256, 64);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.rect(8, 12, 240, 40);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#E0F2FE';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const label = ('🌐 ' + (this.name || 'Online')).slice(0, 18);
+            ctx.fillText(label, 128, 32);
+            this._nameTagTex.needsUpdate = true;
+        }
+    }
+
+    triggerEmote(emoteOrEmoji, customGlyph = null, durationSec = 3.8) {
+        if (!this.isAlive) return;
+        const animSys = window.animationSystem;
+        const canonicalId = (animSys && typeof animSys.normalizeEmoteId === 'function')
+            ? animSys.normalizeEmoteId(emoteOrEmoji)
+            : (String(emoteOrEmoji || '').startsWith('emote_') ? emoteOrEmoji : 'emote_wave');
+
+        const defaultGlyphs = {
+            emote_wave: '👋',
+            emote_heart: '❤️',
+            emote_laugh: '😂',
+            emote_dance: '🕺'
+        };
+        const rawStr = typeof emoteOrEmoji === 'string' ? emoteOrEmoji.trim() : '';
+        const isRawEmoji = rawStr.length > 0 && !rawStr.startsWith('emote_') && !rawStr.startsWith('EMOTE_');
+        const glyph = customGlyph || (isRawEmoji ? rawStr : (defaultGlyphs[canonicalId] || '⭐'));
+
+        this.activeEmote = canonicalId;
+        this.activeEmoteGlyph = glyph;
+        this.emoteTimer = durationSec;
+        this.velocity.set(0, 0, 0);
+
+        // Make sure character is visible and grounded if triggered during match
+        if (this.inPlane || this.isSkydiving) {
+            this.inPlane = false;
+            this.isSkydiving = false;
+            this.isParachuteOpen = false;
+            this.isGrounded = true;
+            if (this.parachuteMount) this.parachuteMount.visible = false;
+        }
+        this.mesh.visible = true;
+        if (this.weaponMount) this.weaponMount.visible = false;
+
+        if (this.emoteBubble && this.bubbleCtx && this.bubbleTexture) {
+            this.emoteBubble.visible = true;
+            const ctx = this.bubbleCtx;
+            ctx.clearRect(0, 0, 128, 128);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+            ctx.beginPath();
+            ctx.arc(64, 64, 56, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = this.isRemotePeer ? '#38BDF8' : '#F59E0B';
+            ctx.stroke();
+
+            ctx.font = '64px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(glyph, 64, 64);
+            this.bubbleTexture.needsUpdate = true;
+        }
+
+        // Play matching skeletal EMOTE_* clip immediately on this remote character's rig!
+        if (
+            this.blenderModel &&
+            this.blenderModel.userData &&
+            this.blenderModel.userData.hasSkinnedMesh &&
+            animSys &&
+            animSys.isReady
+        ) {
+            const stateKey = typeof animSys.emoteToAnimationState === 'function'
+                ? animSys.emoteToAnimationState(canonicalId)
+                : 'EMOTE_WAVE';
+            if (stateKey) {
+                animSys.transitionTo(this.blenderModel, stateKey, { force: true, blendIn: 0.12 });
+            }
+        }
     }
 
     hearGunshot(shotPos) {
@@ -176,7 +327,7 @@ class BotAi {
         }
     }
 
-    takeDamage(amount, attackerName = "Player") {
+    takeDamage(amount, attackerName = "Player", weaponId = null) {
         if (!this.isAlive) return;
         this.hp -= amount;
 
@@ -184,19 +335,22 @@ class BotAi {
         this.stateTimer = 5.0;
 
         if (this.hp <= 0) {
-            this.eliminate(attackerName);
-        } else if (
-            this.blenderModel &&
-            this.blenderModel.userData &&
-            this.blenderModel.userData.hasSkinnedMesh &&
-            window.animationSystem &&
-            window.animationSystem.isReady
-        ) {
-            window.animationSystem.triggerAction(this.blenderModel, 'HIT', null, 180);
+            this.eliminate(attackerName, weaponId);
+        } else {
+            this.hitAnimTimer = 0.22;
+            if (
+                this.blenderModel &&
+                this.blenderModel.userData &&
+                this.blenderModel.userData.hasSkinnedMesh &&
+                window.animationSystem &&
+                window.animationSystem.isReady
+            ) {
+                window.animationSystem.triggerAction(this.blenderModel, 'HIT', null, 180);
+            }
         }
     }
 
-    eliminate(attackerName) {
+    eliminate(attackerName, weaponId = null) {
         if (!this.isAlive) return;
         this.isAlive = false;
         this.isDying = true;
@@ -216,7 +370,7 @@ class BotAi {
         }
 
         if (window.hud) {
-            window.hud.addKillFeedEntry(attackerName, this.name);
+            window.hud.addKillFeedEntry(attackerName, this.name, weaponId || 'AK47');
             window.hud.updateAliveCount();
         }
 
@@ -286,9 +440,9 @@ class BotAi {
             this.position.y += vy * dt;
 
             // Drift toward ground target
-            const toTgt = new THREE.Vector3().subVectors(this.targetPos, this.position);
+            const toTgt = this._tmpToTgt.subVectors(this.targetPos, this.position);
             toTgt.y = 0;
-            if (toTgt.length() > 1.0) {
+            if (toTgt.lengthSq() > 1.0) {
                 toTgt.normalize();
                 const driftSpd = this.isParachuteOpen ? 4.5 : 8.0;
                 this.position.x += toTgt.x * driftSpd * dt;
@@ -310,8 +464,36 @@ class BotAi {
 
             if (hasRig && this.mesh.visible) {
                 window.animationSystem.update(dt, this.blenderModel, this, false, false);
+            } else if (this.mesh.visible) {
+                this.animateBotLimbs(dt, false, false);
             }
             return;
+        }
+
+        // Active synchronized emote playback on this character (pauses patrol so emote is clearly visible!)
+        if (this.activeEmote) {
+            this.emoteTimer -= dt;
+            if (this.emoteBubble) {
+                this.emoteBubble.position.y = 2.42 + Math.sin(performance.now() * 0.008) * 0.08;
+            }
+            if (this.weaponMount) this.weaponMount.visible = false;
+            this.velocity.x = 0;
+            this.velocity.z = 0;
+
+            if (this.emoteTimer <= 0) {
+                this.activeEmote = null;
+                if (this.emoteBubble) this.emoteBubble.visible = false;
+                if (this.weaponMount) this.weaponMount.visible = true;
+            } else {
+                if (hasRig && this.mesh.visible) {
+                    window.animationSystem.update(dt, this.blenderModel, this, false, false);
+                } else if (this.mesh.visible) {
+                    this.animateBotLimbs(dt, false, false);
+                }
+                return;
+            }
+        } else if (this.weaponMount && !this.isSkydiving) {
+            this.weaponMount.visible = true;
         }
 
         // Distance-throttled animation update for massive CPU/GPU savings
@@ -357,40 +539,71 @@ class BotAi {
             }
         }
 
-        if (bestTarget) {
+        const sz = window.safeZoneState;
+        const distToCurrentZone = sz && sz.active
+            ? Math.hypot(this.position.x - sz.currentX, this.position.z - sz.currentZ)
+            : 0;
+        const distToNextZone = sz && sz.active
+            ? Math.hypot(this.position.x - sz.nextX, this.position.z - sz.nextZ)
+            : 0;
+        const outsideCurrentZone = !!(sz && sz.active && distToCurrentZone > Math.max(4, sz.currentRadius - 4));
+        const outsideNextZone = !!(sz && sz.active && distToNextZone > Math.max(4, sz.nextRadius * 0.88));
+        const urgentZonePush = outsideCurrentZone || (sz && sz.active && sz.state === 'SHRINKING' && outsideNextZone);
+
+        if (bestTarget && (!outsideCurrentZone || bestDist < 26.0)) {
             if (this.state !== 'COMBAT') {
                 this.state = 'COMBAT';
                 this.aimReactionTimer = 1.2 + Math.random() * 0.8; // Human-like reaction delay
             }
             this.aimReactionTimer = Math.max(0, this.aimReactionTimer - dt);
+        } else if (urgentZonePush) {
+            this.state = 'ZONE_RUN';
+            const innerSpread = Math.max(2, Math.min(sz.nextRadius * 0.55, 22));
+            const angle = (this.id * 1.37) % (Math.PI * 2);
+            this.targetPos.set(
+                sz.nextX + Math.cos(angle) * innerSpread,
+                0,
+                sz.nextZ + Math.sin(angle) * innerSpread
+            );
         } else if (this.stateTimer <= 0) {
             this.state = (Math.random() < 0.65) ? 'PATROL' : 'COVER';
             this.stateTimer = 3.5 + Math.random() * 4.5;
             const angle = Math.random() * Math.PI * 2;
-            const radius = 35 + Math.random() * 340;
-            this.targetPos.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            if (sz && sz.active) {
+                const maxSafeR = Math.max(5, Math.min(sz.nextRadius * 0.82, sz.currentRadius * 0.85));
+                const radius = Math.random() * maxSafeR;
+                this.targetPos.set(
+                    sz.nextX + Math.cos(angle) * radius,
+                    0,
+                    sz.nextZ + Math.sin(angle) * radius
+                );
+            } else {
+                const radius = 35 + Math.random() * 340;
+                this.targetPos.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            }
         }
 
-        let moveDir = new THREE.Vector3();
-        let speed = 4.2;
+        const moveDir = this._tmpMoveDir.set(0, 0, 0);
+        let speed = urgentZonePush ? 5.9 : 4.3;
 
         if (this.state === 'COMBAT' && bestTarget) {
-            const dirToTarget = new THREE.Vector3().subVectors(bestTarget.position, this.position);
+            const dirToTarget = this._tmpDir.subVectors(bestTarget.position, this.position);
             dirToTarget.y = 0;
             const dist = dirToTarget.length();
-            dirToTarget.normalize();
+            if (dist > 0.0001) dirToTarget.multiplyScalar(1 / dist);
 
             // Face target
             this.rotationY = Math.atan2(dirToTarget.x, dirToTarget.z) + Math.PI;
 
-            // Tactical strafe & maintain spacing
-            if (dist > 24) {
+            // Tactical strafe & maintain spacing (pull inward if near storm border)
+            if (outsideCurrentZone && sz) {
+                moveDir.set(sz.nextX - this.position.x, 0, sz.nextZ - this.position.z).normalize();
+            } else if (dist > 24) {
                 moveDir.copy(dirToTarget);
             } else if (dist < 9) {
                 moveDir.copy(dirToTarget).negate();
             } else {
-                const right = new THREE.Vector3(-dirToTarget.z, 0, dirToTarget.x);
-                moveDir.copy(right).multiplyScalar(this.strafeDir);
+                moveDir.set(-dirToTarget.z * this.strafeDir, 0, dirToTarget.x * this.strafeDir);
                 if (Math.random() < 0.02) this.strafeDir *= -1;
             }
 
@@ -400,12 +613,17 @@ class BotAi {
                 this.fireCooldown = 0.95 + Math.random() * 0.65;
             }
         } else {
-            // Patrol to target
-            const toTarget = new THREE.Vector3().subVectors(this.targetPos, this.position);
+            // Patrol or sprint inward toward Safe Zone
+            const toTarget = this._tmpDir.subVectors(this.targetPos, this.position);
             toTarget.y = 0;
-            if (toTarget.length() > 1.5) {
+            if (toTarget.lengthSq() > 2.25) {
                 moveDir.copy(toTarget.normalize());
                 this.rotationY = Math.atan2(moveDir.x, moveDir.z) + Math.PI;
+            }
+            // Opportunistic firing while sprinting into the safe zone
+            if (bestTarget && this.fireCooldown <= 0 && bestDist < 34) {
+                this.fireAtTarget(bestTarget);
+                this.fireCooldown = 1.15 + Math.random() * 0.6;
             }
         }
 
@@ -414,10 +632,11 @@ class BotAi {
         this.velocity.z = moveDir.z * speed;
         this.velocity.y -= 25.0 * dt;
 
-        const nextPos = this.position.clone();
-        nextPos.x += this.velocity.x * dt;
-        nextPos.y += this.velocity.y * dt;
-        nextPos.z += this.velocity.z * dt;
+        const nextPos = this._tmpNextPos.set(
+            this.position.x + this.velocity.x * dt,
+            this.position.y + this.velocity.y * dt,
+            this.position.z + this.velocity.z * dt
+        );
 
         const colResult = this.map.resolveCollision(this.position, nextPos, 0.4, 1.8);
         this.position.copy(colResult.position);
@@ -430,22 +649,172 @@ class BotAi {
         this.mesh.position.copy(this.position);
         this.mesh.rotation.y = this.rotationY;
 
-        // Limb walk animation & Two-Handed Gun Posing
+        // Fallback procedural limb animation ONLY for non-skinned rigs (skinned rigs updated above)
         const isMoving = moveDir.length() > 0.1;
-        const time = performance.now() * 0.008;
-
-        if (isMoving) {
-            const legAngle = Math.sin(time * 1.1) * 0.65;
-            if (this.leftLeg) this.leftLeg.rotation.x = legAngle;
-            if (this.rightLeg) this.rightLeg.rotation.x = -legAngle;
-        } else {
-            if (this.leftLeg) this.leftLeg.rotation.x = 0;
-            if (this.rightLeg) this.rightLeg.rotation.x = 0;
+        if (!hasRig) {
+            this.animateBotLimbs(dt, isMoving, this.state === 'COMBAT');
         }
 
         if (this.weaponMount) {
             this.weaponMount.position.z = -0.32 + this.recoilZ;
             this.weaponMount.rotation.set(-this.recoilPitch, 0, 0);
+        }
+    }
+
+    _lerpBotBone(bone, rx, ry, rz, t) {
+        if (!bone) return;
+        const k = Math.min(1.0, t);
+        bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, rx, k);
+        bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, ry, k);
+        bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, rz, k);
+    }
+
+    animateBotLimbs(dt, isMoving, inCombat) {
+        const safeDt = Math.min(dt || 0.016, 0.05);
+        const blend = safeDt * 12.0;
+        if (this.animCycle === undefined) this.animCycle = this.id * 1.1;
+        if (isMoving) {
+            this.animCycle += safeDt * (inCombat ? 9.5 : 8.2);
+        }
+        const s = Math.sin(this.animCycle);
+        const c = Math.cos(this.animCycle);
+        const restY = (this.blenderPelvis && this.blenderPelvis.userData && this.blenderPelvis.userData.restY)
+            ? this.blenderPelvis.userData.restY
+            : 0.86;
+
+        if (this.blenderLegL && this.blenderLegR) {
+            if (this.isSkydiving) {
+                const flutter = Math.sin(performance.now() * 0.011 + this.id) * 0.14;
+                if (this.blenderPelvis) {
+                    this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY, blend);
+                }
+                if (this.isParachuteOpen) {
+                    this._lerpBotBone(this.blenderPelvis, 0.08, 0, 0, blend);
+                    this._lerpBotBone(this.blenderTorso, 0.06, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmL, -2.55, 0, 0.42, blend);
+                    this._lerpBotBone(this.blenderForearmL, -0.35, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmR, -2.55, 0, -0.42, blend);
+                    this._lerpBotBone(this.blenderForearmR, -0.35, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegL, -0.22 + flutter * 0.3, 0, 0.08, blend);
+                    this._lerpBotBone(this.blenderCalfL, 0.48, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, 0.14 - flutter * 0.3, 0, -0.08, blend);
+                    this._lerpBotBone(this.blenderCalfR, 0.38, 0, 0, blend);
+                } else {
+                    this._lerpBotBone(this.blenderPelvis, 0.95, 0, 0, blend);
+                    this._lerpBotBone(this.blenderTorso, -0.20, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmL, -0.55 + flutter, 0, 1.05, blend);
+                    this._lerpBotBone(this.blenderForearmL, -0.50, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmR, -0.55 - flutter, 0, -1.05, blend);
+                    this._lerpBotBone(this.blenderForearmR, -0.50, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegL, 0.25 + flutter * 0.4, 0, 0.18, blend);
+                    this._lerpBotBone(this.blenderCalfL, 0.60, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, 0.25 - flutter * 0.4, 0, -0.18, blend);
+                    this._lerpBotBone(this.blenderCalfR, 0.60, 0, 0, blend);
+                }
+                return;
+            }
+            if (this.activeEmote) {
+                const t = performance.now() * 0.001;
+                if (this.blenderPelvis) {
+                    this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY, blend);
+                }
+                if (this.activeEmote === 'emote_wave') {
+                    this._lerpBotBone(this.blenderTorso, 0, -0.12, 0, blend);
+                    this._lerpBotBone(this.blenderHead, -0.05, 0, 0.14, blend);
+                    this._lerpBotBone(this.blenderArmR, -2.55, 0, -0.35 + Math.sin(t * 11.0) * 0.35, blend);
+                    this._lerpBotBone(this.blenderForearmR, -0.55 + Math.sin(t * 11.0) * 0.35, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmL, -0.08, 0, 0.08, blend);
+                    this._lerpBotBone(this.blenderForearmL, -0.22, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegL, 0, 0, 0.04, blend);
+                    this._lerpBotBone(this.blenderCalfL, 0.05, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, 0, 0, -0.04, blend);
+                    this._lerpBotBone(this.blenderCalfR, 0.05, 0, 0, blend);
+                } else if (this.activeEmote === 'emote_heart') {
+                    const sway = Math.sin(t * 4.5) * 0.10;
+                    this._lerpBotBone(this.blenderTorso, -0.05, 0, sway, blend);
+                    this._lerpBotBone(this.blenderHead, -0.06, 0, -sway, blend);
+                    this._lerpBotBone(this.blenderArmL, -2.55, 0, 0.42, blend);
+                    this._lerpBotBone(this.blenderForearmL, -1.25, 0, -0.45, blend);
+                    this._lerpBotBone(this.blenderArmR, -2.55, 0, -0.42, blend);
+                    this._lerpBotBone(this.blenderForearmR, -1.25, 0, 0.45, blend);
+                    this._lerpBotBone(this.blenderLegL, -0.06, 0, 0.06, blend);
+                    this._lerpBotBone(this.blenderCalfL, 0.12, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, -0.06, 0, -0.06, blend);
+                    this._lerpBotBone(this.blenderCalfR, 0.12, 0, 0, blend);
+                } else if (this.activeEmote === 'emote_laugh') {
+                    const chuckle = Math.sin(t * 14.0);
+                    if (this.blenderPelvis) {
+                        this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY - 0.05 - Math.abs(chuckle) * 0.04, blend);
+                    }
+                    this._lerpBotBone(this.blenderTorso, -0.26 + chuckle * 0.08, chuckle * 0.08, 0, blend);
+                    this._lerpBotBone(this.blenderHead, -0.42 + chuckle * 0.10, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmL, -0.65, 0.35, 0.12, blend);
+                    this._lerpBotBone(this.blenderForearmL, -1.25, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmR, -0.65, -0.35, -0.12, blend);
+                    this._lerpBotBone(this.blenderForearmR, -1.25, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegL, -0.22, 0, 0.08, blend);
+                    this._lerpBotBone(this.blenderCalfL, 0.42, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, -0.22, 0, -0.08, blend);
+                    this._lerpBotBone(this.blenderCalfR, 0.42, 0, 0, blend);
+                } else {
+                    const groove = Math.sin(t * 8.5);
+                    const bounce = Math.abs(Math.sin(t * 8.5)) * 0.08;
+                    if (this.blenderPelvis) {
+                        this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY - bounce, blend);
+                    }
+                    this._lerpBotBone(this.blenderTorso, 0.06, groove * 0.28, groove * 0.12, blend);
+                    this._lerpBotBone(this.blenderArmL, -1.1 + groove * 0.6, 0, 0.35, blend);
+                    this._lerpBotBone(this.blenderForearmL, -1.1, 0, 0, blend);
+                    this._lerpBotBone(this.blenderArmR, -1.1 - groove * 0.6, 0, -0.35, blend);
+                    this._lerpBotBone(this.blenderForearmR, -1.1, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegL, groove * 0.32, 0, 0.08, blend);
+                    this._lerpBotBone(this.blenderCalfL, Math.max(0, -groove * 0.5) + 0.15, 0, 0, blend);
+                    this._lerpBotBone(this.blenderLegR, -groove * 0.32, 0, -0.08, blend);
+                    this._lerpBotBone(this.blenderCalfR, Math.max(0, groove * 0.5) + 0.15, 0, 0, blend);
+                }
+                return;
+            }
+            if (this.hitAnimTimer > 0) {
+                this.hitAnimTimer = Math.max(0, this.hitAnimTimer - safeDt);
+            }
+            if (isMoving) {
+                const stride = inCombat ? 0.58 : 0.68;
+                const kneeAmp = inCombat ? 0.82 : 0.95;
+                if (this.blenderPelvis) {
+                    this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY + Math.abs(s) * 0.045, blend);
+                }
+                this._lerpBotBone(this.blenderPelvis, 0, s * 0.08, 0, blend);
+                this._lerpBotBone(this.blenderTorso, inCombat ? 0.10 : 0.16, -s * 0.12, 0, blend);
+                this._lerpBotBone(this.blenderLegL, s * stride, 0, 0.03, blend);
+                this._lerpBotBone(this.blenderCalfL, Math.max(0, c) * kneeAmp + 0.10, 0, 0, blend);
+                this._lerpBotBone(this.blenderLegR, -s * stride, 0, -0.03, blend);
+                this._lerpBotBone(this.blenderCalfR, Math.max(0, -c) * kneeAmp + 0.10, 0, 0, blend);
+            } else {
+                if (this.blenderPelvis) {
+                    this.blenderPelvis.position.y = THREE.MathUtils.lerp(this.blenderPelvis.position.y, restY, blend);
+                }
+                this._lerpBotBone(this.blenderPelvis, 0, 0, 0, blend);
+                this._lerpBotBone(this.blenderTorso, 0.04, 0, 0, blend);
+                this._lerpBotBone(this.blenderLegL, -0.04, 0, 0.05, blend);
+                this._lerpBotBone(this.blenderCalfL, 0.08, 0, 0, blend);
+                this._lerpBotBone(this.blenderLegR, 0.04, 0, -0.05, blend);
+                this._lerpBotBone(this.blenderCalfR, 0.08, 0, 0, blend);
+            }
+
+            // Two-handed rifle combat grip with recoil & movement bob
+            const bob = isMoving ? s * 0.08 : 0;
+            const recoil = this.recoilPitch * 1.4;
+            this._lerpBotBone(this.blenderArmR, -1.05 + recoil + bob, 0.12, -0.10, blend);
+            this._lerpBotBone(this.blenderForearmR, -0.62, 0.10, 0, blend);
+            this._lerpBotBone(this.blenderArmL, -0.98 + recoil - bob * 0.5, -0.34, 0.12, blend);
+            this._lerpBotBone(this.blenderForearmL, -0.86, -0.20, 0, blend);
+        }
+
+        // Legacy fallback legs
+        if (this.leftLeg && this.rightLeg) {
+            const legAngle = isMoving ? s * 0.65 : 0;
+            this.leftLeg.rotation.x = legAngle;
+            this.rightLeg.rotation.x = -legAngle;
         }
     }
 
@@ -527,7 +896,7 @@ class BotAi {
                     target.entity.takeDamage(3.0 + Math.random() * 3.0);
                 } else {
                     // Damage against rival bot
-                    target.entity.takeDamage(15.0 + Math.random() * 8.0, this.name);
+                    target.entity.takeDamage(15.0 + Math.random() * 8.0, this.name, this.weaponId || 'AK47');
                 }
             } else {
                 // Near miss tracer flying past target!
@@ -551,7 +920,7 @@ class BotManager {
         this.bots = [];
     }
 
-    spawnBots(count = 25) {
+    spawnBots(count = 19) {
         // Distributed across all districts of the expanded 520m WarLand island
         const spawns = [
             new THREE.Vector3(-45, 0, -55),

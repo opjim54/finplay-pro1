@@ -48,6 +48,9 @@ interface FinanceProfileDao {
     @Query("SELECT * FROM finance_profiles WHERE ownerUserId = :userId ORDER BY isDefault DESC, id ASC")
     suspend fun getByUserOnce(userId: Long): List<FinanceProfileEntity>
 
+    @Query("SELECT * FROM finance_profiles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FinanceProfileEntity?
+
     @Query("SELECT * FROM finance_profiles ORDER BY id ASC")
     suspend fun getAllOnce(): List<FinanceProfileEntity>
 
@@ -437,7 +440,13 @@ interface WealthExtrasDao {
     @Query("DELETE FROM investments")
     suspend fun clearAllInvestments()
 
-    // Financial Notes (legacy compatibility)
+    // Financial Notes (profile-scoped + legacy compatibility)
+    @Query("SELECT * FROM financial_notes WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeNotesByProfile(userId: Long, profileId: Long): Flow<List<FinancialNoteEntity>>
+
+    @Query("SELECT * FROM financial_notes WHERE ownerUserId = :userId AND profileId = :profileId")
+    suspend fun getNotesByProfileOnce(userId: Long, profileId: Long): List<FinancialNoteEntity>
+
     @Query("SELECT * FROM financial_notes WHERE ownerUserId = :userId ORDER BY isPinned DESC, updatedAt DESC")
     fun observeNotesByUser(userId: Long): Flow<List<FinancialNoteEntity>>
 
@@ -459,6 +468,9 @@ interface WealthExtrasDao {
     @Query("DELETE FROM financial_notes WHERE id = :id")
     suspend fun deleteNote(id: Long)
 
+    @Query("DELETE FROM financial_notes WHERE ownerUserId = :userId AND profileId = :profileId")
+    suspend fun deleteNotesByProfile(userId: Long, profileId: Long)
+
     @Query("DELETE FROM financial_notes WHERE ownerUserId = :userId")
     suspend fun deleteNotesByUser(userId: Long)
 
@@ -468,6 +480,18 @@ interface WealthExtrasDao {
 
 @Dao
 interface KeepNoteDao {
+    @Query("SELECT * FROM keep_notes WHERE ownerUserId = :userId AND profileId = :profileId AND isTrashed = 0 AND isArchived = 0 ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeActiveByProfile(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>>
+
+    @Query("SELECT * FROM keep_notes WHERE ownerUserId = :userId AND profileId = :profileId AND isTrashed = 0 AND isArchived = 1 ORDER BY updatedAt DESC")
+    fun observeArchivedByProfile(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>>
+
+    @Query("SELECT * FROM keep_notes WHERE ownerUserId = :userId AND profileId = :profileId AND isTrashed = 1 ORDER BY updatedAt DESC")
+    fun observeTrashedByProfile(userId: Long, profileId: Long): Flow<List<KeepNoteEntity>>
+
+    @Query("SELECT * FROM keep_notes WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY updatedAt DESC")
+    suspend fun getByProfileOnce(userId: Long, profileId: Long): List<KeepNoteEntity>
+
     @Query("SELECT * FROM keep_notes WHERE ownerUserId = :userId AND isTrashed = 0 AND isArchived = 0 ORDER BY isPinned DESC, updatedAt DESC")
     fun observeActiveByUser(userId: Long): Flow<List<KeepNoteEntity>>
 
@@ -497,6 +521,9 @@ interface KeepNoteDao {
 
     @Query("DELETE FROM keep_notes WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM keep_notes WHERE ownerUserId = :userId AND profileId = :profileId")
+    suspend fun deleteByProfile(userId: Long, profileId: Long)
 
     @Query("DELETE FROM keep_notes WHERE ownerUserId = :userId")
     suspend fun deleteByUser(userId: Long)
@@ -534,11 +561,20 @@ interface NoteVersionDao {
 
 @Dao
 interface TaskListDao {
+    @Query("SELECT * FROM task_lists WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY sortOrder ASC, id ASC")
+    fun observeByProfile(userId: Long, profileId: Long): Flow<List<TaskListEntity>>
+
+    @Query("SELECT * FROM task_lists WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getByProfileOnce(userId: Long, profileId: Long): List<TaskListEntity>
+
     @Query("SELECT * FROM task_lists WHERE ownerUserId = :userId ORDER BY sortOrder ASC, id ASC")
     fun observeByUser(userId: Long): Flow<List<TaskListEntity>>
 
     @Query("SELECT * FROM task_lists WHERE ownerUserId = :userId ORDER BY sortOrder ASC, id ASC")
     suspend fun getByUserOnce(userId: Long): List<TaskListEntity>
+
+    @Query("SELECT * FROM task_lists WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): TaskListEntity?
 
     @Query("SELECT * FROM task_lists ORDER BY sortOrder ASC, id ASC")
     suspend fun getAllOnce(): List<TaskListEntity>
@@ -555,6 +591,9 @@ interface TaskListDao {
     @Query("DELETE FROM task_lists WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM task_lists WHERE ownerUserId = :userId AND profileId = :profileId")
+    suspend fun deleteByProfile(userId: Long, profileId: Long)
+
     @Query("DELETE FROM task_lists WHERE ownerUserId = :userId")
     suspend fun deleteByUser(userId: Long)
 
@@ -564,6 +603,12 @@ interface TaskListDao {
 
 @Dao
 interface TaskItemDao {
+    @Query("SELECT * FROM task_items WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY isCompleted ASC, isStarred DESC, manualOrder ASC, CASE priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, COALESCE(dueAt, 9223372036854775807) ASC, id DESC")
+    fun observeByProfile(userId: Long, profileId: Long): Flow<List<TaskItemEntity>>
+
+    @Query("SELECT * FROM task_items WHERE ownerUserId = :userId AND profileId = :profileId ORDER BY id DESC")
+    suspend fun getByProfileOnce(userId: Long, profileId: Long): List<TaskItemEntity>
+
     @Query("SELECT * FROM task_items WHERE ownerUserId = :userId ORDER BY isCompleted ASC, isStarred DESC, manualOrder ASC, CASE priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, COALESCE(dueAt, 9223372036854775807) ASC, id DESC")
     fun observeByUser(userId: Long): Flow<List<TaskItemEntity>>
 
@@ -588,6 +633,9 @@ interface TaskItemDao {
     @Query("DELETE FROM task_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM task_items WHERE ownerUserId = :userId AND profileId = :profileId")
+    suspend fun deleteByProfile(userId: Long, profileId: Long)
+
     @Query("DELETE FROM task_items WHERE ownerUserId = :userId")
     suspend fun deleteByUser(userId: Long)
 
@@ -605,6 +653,9 @@ interface ItemReminderDao {
 
     @Query("SELECT * FROM item_reminders WHERE isDismissed = 0 AND COALESCE(snoozedUntil, triggerAt) <= :now")
     suspend fun getDueReminders(now: Long): List<ItemReminderEntity>
+
+    @Query("SELECT MIN(COALESCE(snoozedUntil, triggerAt)) FROM item_reminders WHERE isDismissed = 0 AND (isTriggered = 0 OR snoozedUntil IS NOT NULL) AND COALESCE(snoozedUntil, triggerAt) > :now")
+    suspend fun getNextPendingTriggerAt(now: Long): Long?
 
     @Query("SELECT * FROM item_reminders WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ItemReminderEntity?
@@ -833,6 +884,9 @@ interface PlayWalletRequestDao {
 
     @Query("SELECT * FROM play_wallet_requests WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): PlayWalletRequestEntity?
+
+    @Query("SELECT * FROM play_wallet_requests WHERE transactionId = :trxId LIMIT 1")
+    suspend fun getByTransactionId(trxId: String): PlayWalletRequestEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(request: PlayWalletRequestEntity): Long

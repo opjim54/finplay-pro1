@@ -7,6 +7,13 @@ import com.example.domain.games.CarromPhase
 import com.example.domain.games.CarromPiece
 import com.example.domain.games.CarromPieceType
 import com.example.domain.games.CarromTurn
+import com.example.domain.games.ConnectFourBotAi
+import com.example.domain.games.ConnectFourDisc
+import com.example.domain.games.ConnectFourEngine
+import com.example.domain.games.ConnectFourOutcome
+import com.example.domain.games.ConnectFourState
+import com.example.domain.games.DieDraftOption
+import com.example.domain.games.OnlineMatchSerializer
 import com.example.domain.games.QueenStatus
 import com.example.domain.games.SnakesLaddersEngine
 import com.example.domain.games.SnakesPhase
@@ -21,57 +28,63 @@ import kotlin.math.hypot
 class GameEnginesBugFixTest {
 
     @Test
-    fun snakesLadders_bonusSixIncrementsTurnSequenceForSamePlayer() {
+    fun crownConquest_doublesGrantsBonusTurnAndAdvancesTurnSequence() {
         val start = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = true)
-        val res = SnakesLaddersEngine.rollAndMove(start, forcedDice = 6)
+        val rolled = SnakesLaddersEngine.rollDice(start, forcedDieA = 3, forcedDieB = 3)
+        val move = SnakesLaddersEngine.legalMoves(rolled).first { it.heroIndex == 0 && it.dieOption == DieDraftOption.DIE_A }
+        val next = SnakesLaddersEngine.applyMove(rolled, move)
 
-        assertEquals(0, res.nextState.currentTurnIndex)
-        assertEquals(1, res.nextState.turnSequence)
-        assertEquals(1, res.nextState.consecutiveSixes)
-        assertEquals(6, res.nextState.players[0].position)
+        assertEquals(0, next.currentTurnIndex)
+        assertEquals(1, next.turnSequence)
+        assertEquals(3, next.players[0].heroes[0].position)
     }
 
     @Test
-    fun snakesLadders_threeConsecutiveSixesForfeitsTurn() {
-        var state = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = false)
-        state = SnakesLaddersEngine.rollAndMove(state, forcedDice = 6).nextState
-        assertEquals(6, state.players[0].position)
-        state = SnakesLaddersEngine.rollAndMove(state, forcedDice = 6).nextState
-        assertEquals(12, state.players[0].position)
-        val third = SnakesLaddersEngine.rollAndMove(state, forcedDice = 6)
+    fun crownConquest_dashCardAddsTwoStepsToAllDraftOptions() {
+        val start = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = false)
+        val rolled = SnakesLaddersEngine.rollDice(start, forcedDieA = 3, forcedDieB = 1)
+        val dashed = SnakesLaddersEngine.activateDashCard(rolled)
+        val moves = SnakesLaddersEngine.legalMoves(dashed)
 
-        assertEquals("Third 6 must not move the token", 12, third.nextState.players[0].position)
-        assertEquals("Third 6 must pass turn to Player 2", 1, third.nextState.currentTurnIndex)
-        assertEquals(0, third.nextState.consecutiveSixes)
-        assertEquals(3, third.nextState.turnSequence)
+        assertTrue(dashed.activeDashBoost)
+        assertEquals(0, dashed.players[0].dashCards)
+        // Die A (3) + 2 Dash = 5 -> Warp Bridge 5 -> 20!
+        val bridgeMove = moves.first { it.heroIndex == 0 && it.dieOption == DieDraftOption.DIE_A }
+        assertEquals(5, bridgeMove.steps)
+        assertEquals(20, bridgeMove.finalPos)
     }
 
     @Test
-    fun snakesLadders_overshootDoesNotGrantBonusSixOrTriggerSnake() {
+    fun crownConquest_overshootThroneFilteredFromLegalMoves() {
         val base = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = false)
         val nearEnd = base.copy(
-            players = base.players.mapIndexed { i, p -> if (i == 0) p.copy(position = 98) else p }
+            players = base.players.mapIndexed { i, p ->
+                if (i == 0) p.copy(
+                    heroes = listOf(
+                        com.example.domain.games.ConquestHero(0, 62),
+                        com.example.domain.games.ConquestHero(1, 64),
+                        com.example.domain.games.ConquestHero(2, 62)
+                    )
+                ) else p
+            }
         )
-        val res = SnakesLaddersEngine.rollAndMove(nearEnd, forcedDice = 6)
-
-        assertEquals(98, res.nextState.players[0].position)
-        assertFalse(res.wasSnake)
-        assertFalse(res.wasLadder)
-        assertEquals("Overshooting with 6 must pass turn", 1, res.nextState.currentTurnIndex)
-        assertNull(res.nextState.winner)
+        val rolled = SnakesLaddersEngine.rollDice(nearEnd, forcedDieA = 5, forcedDieB = 6)
+        // Neither 5, 6, nor 11 fits from 62 to 64 -> turn passes cleanly without winning
+        assertEquals(1, rolled.currentTurnIndex)
+        assertEquals(SnakesPhase.WAIT_ROLL, rolled.phase)
+        assertNull(rolled.winner)
     }
 
     @Test
-    fun snakesLadders_exactLandingOn100WinsGame() {
-        val base = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = false)
-        val nearEnd = base.copy(
-            players = base.players.mapIndexed { i, p -> if (i == 0) p.copy(position = 97) else p }
-        )
-        val res = SnakesLaddersEngine.rollAndMove(nearEnd, forcedDice = 3)
+    fun crownConquest_botAiChoosesLegalStrategicMoveCleanly() {
+        val base = SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = true, botAccuracy = 100)
+        val botTurn = base.copy(currentTurnIndex = 1)
+        val rolled = SnakesLaddersEngine.rollDice(botTurn, forcedDieA = 5, forcedDieB = 2)
+        val afterBot = SnakesLaddersEngine.executeBotTurnAfterRoll(rolled)
 
-        assertEquals(100, res.finalPos)
-        assertEquals(SnakesPhase.GAME_OVER, res.nextState.phase)
-        assertEquals(0, res.nextState.winner?.id)
+        assertEquals(SnakesPhase.WAIT_ROLL, afterBot.phase)
+        // Smart Bot should prioritize Warp Bridge 5 -> 20!
+        assertTrue(afterBot.players[1].heroes.any { it.position == 20 })
     }
 
     private fun settleMotion(initial: CarromGameState): CarromGameState {
@@ -196,10 +209,51 @@ class GameEnginesBugFixTest {
     }
 
     @Test
-    fun playWalletRepository_seedsAllNineInbuiltGamesIncludingWarLand() {
-        assertEquals(9, PlayWalletRepository.ALL_INBUILT_GAME_IDS.size)
+    fun playWalletRepository_seedsAllInbuiltGamesIncludingCarRacingAndStrikeArena() {
+        assertEquals(11, PlayWalletRepository.ALL_INBUILT_GAME_IDS.size)
+        assertTrue("CAR_RACING" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
         assertTrue("WAR_LAND" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
+        assertTrue("STRIKE_ARENA" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
+        assertTrue("CONNECT_FOUR" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
         assertTrue("LUDO" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
         assertTrue("SNAKES_LADDERS" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
+        assertTrue("BALL_POOL" in PlayWalletRepository.ALL_INBUILT_GAME_IDS)
+    }
+
+    @Test
+    fun connectFour_gravityDropAndHorizontalWinWorks() {
+        var state = ConnectFourEngine.newGame()
+        // Solar drops cols 0,1,2,3 while Crimson drops col 6
+        state = ConnectFourEngine.dropDisc(state, 0)
+        state = ConnectFourEngine.dropDisc(state, 6)
+        state = ConnectFourEngine.dropDisc(state, 1)
+        state = ConnectFourEngine.dropDisc(state, 6)
+        state = ConnectFourEngine.dropDisc(state, 2)
+        state = ConnectFourEngine.dropDisc(state, 6)
+        state = ConnectFourEngine.dropDisc(state, 3)
+
+        assertEquals(ConnectFourOutcome.SOLAR_WINS, state.outcome)
+        assertEquals(4, state.winningCells.size)
+        assertEquals(ConnectFourDisc.SOLAR, state.board[5 * ConnectFourState.COLS + 0])
+        assertEquals(ConnectFourDisc.SOLAR, state.board[5 * ConnectFourState.COLS + 3])
+    }
+
+    @Test
+    fun connectFour_botBlocksThreeInARowAndSerializerRoundTrips() {
+        var state = ConnectFourEngine.newGame()
+        state = ConnectFourEngine.dropDisc(state, 2) // Solar
+        state = ConnectFourEngine.dropDisc(state, 0) // Crimson
+        state = ConnectFourEngine.dropDisc(state, 3) // Solar
+        state = ConnectFourEngine.dropDisc(state, 0) // Crimson
+        state = ConnectFourEngine.dropDisc(state, 4) // Solar threatens col 1 or 5
+
+        val botCol = ConnectFourBotAi.chooseColumn(state, accuracyPercent = 100)
+        assertTrue("Bot must block Solar's 3-in-a-row threat", botCol == 1 || botCol == 5)
+
+        val encoded = OnlineMatchSerializer.encodeConnectFour(state)
+        val decoded = OnlineMatchSerializer.decodeConnectFour(encoded)
+        assertEquals(state.moveCount, decoded?.moveCount)
+        assertEquals(state.turn, decoded?.turn)
+        assertEquals(state.board, decoded?.board)
     }
 }

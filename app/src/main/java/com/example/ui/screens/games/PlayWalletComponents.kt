@@ -29,16 +29,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCard
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +84,11 @@ import com.example.data.local.WalletRequestType
 import com.example.domain.DateTimeUtil
 import com.example.domain.games.PlayArmoryCatalog
 import com.example.domain.games.PlayPaymentConfig
+import com.example.payment.piprapay.PipraPayDepositUiState
+import com.example.payment.piprapay.PipraPayGlobalConfig
+import com.example.security.SecurityAuditReport
+import com.example.ui.components.DeviceRestrictedBanner
+import com.example.ui.payment.PipraPayDepositSheet
 import com.example.ui.theme.LocalFinanceColors
 import com.example.ui.viewmodel.OnlineAuthProfile
 import java.util.Locale
@@ -117,14 +126,14 @@ fun DualWalletCompactStrip(
     onOpenWalletsTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val financeColors = LocalFinanceColors.current
+    val royal = com.example.ui.theme.LocalMidnightRoyalColors.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, financeColors.champagneGold.copy(alpha = 0.55f)),
+            border = BorderStroke(1.dp, Color(0xFF258BFF).copy(alpha = 0.65f)),
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
@@ -133,13 +142,13 @@ fun DualWalletCompactStrip(
         ) {
             Column(
                 modifier = Modifier
-                    .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF047857))))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF0E1B33), Color(0xFF174587))))
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
                 Text(
                     text = if (gStrings.isBn) "ডিপোজিট" else "Deposit",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFA7F3D0),
+                    color = Color(0xFFBFDBFE),
                     maxLines = 1
                 )
                 Text(
@@ -154,7 +163,7 @@ fun DualWalletCompactStrip(
 
         Surface(
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.7f)),
+            border = BorderStroke(1.dp, Color(0xFFF5C76A).copy(alpha = 0.72f)),
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
@@ -163,13 +172,13 @@ fun DualWalletCompactStrip(
         ) {
             Column(
                 modifier = Modifier
-                    .background(Brush.linearGradient(listOf(Color(0xFF78350F), Color(0xFFD97706))))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF422C08), Color(0xFFB88932))))
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
                 Text(
                     text = if (gStrings.isBn) "🏆 উইনিং" else "🏆 Winning",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFFEF3C7),
+                    color = Color(0xFFFDE6B2),
                     maxLines = 1
                 )
                 Text(
@@ -184,7 +193,7 @@ fun DualWalletCompactStrip(
 
         Surface(
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, Color(0xFF818CF8).copy(alpha = 0.6f)),
+            border = BorderStroke(1.dp, royal.success.copy(alpha = 0.65f)),
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
@@ -193,13 +202,13 @@ fun DualWalletCompactStrip(
         ) {
             Column(
                 modifier = Modifier
-                    .background(Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF5B21B6))))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF0A3327), Color(0xFF15805B))))
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
                 Text(
                     text = if (gStrings.isBn) "🎮 গেম" else "🎮 Game",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFDDD6FE),
+                    color = Color(0xFFA7F3D0),
                     maxLines = 1
                 )
                 Text(
@@ -224,26 +233,54 @@ fun PlayWalletsTabContent(
     cloudWallet: CloudWalletSummaryDoc? = null,
     cloudLedger: List<CloudWalletLedgerDoc> = emptyList(),
     onlineAuth: OnlineAuthProfile? = null,
+    pipraPayConfig: PipraPayGlobalConfig = PipraPayGlobalConfig(),
+    pipraPayUiState: PipraPayDepositUiState = PipraPayDepositUiState(),
+    defaultPayerName: String = "",
+    defaultPayerContact: String = "",
     onSignInGoogle: () -> Unit = {},
     onSubmitDeposit: (WalletPaymentChannel, Double, String, String, () -> Unit) -> Unit,
+    onStartPipraPayDeposit: (Double, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onVerifyPendingPipraPay: (String) -> Unit = {},
+    onDiscardPendingPipraPay: () -> Unit = {},
     onSubmitWithdraw: (WalletPaymentChannel, Double, String, () -> Unit) -> Unit,
-    onTransferToGame: (Double, () -> Unit) -> Unit
+    onTransferToGame: (Double, () -> Unit) -> Unit,
+    onOpenTransactionHistory: () -> Unit = {},
+    securityAudit: SecurityAuditReport? = null,
+    onShowSecurityDetails: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val financeColors = LocalFinanceColors.current
+    val isDeviceRestricted = securityAudit?.restrictCriticalOperations == true
     var showDepositSheet by remember { mutableStateOf(false) }
     var showWithdrawSheet by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
 
     if (showDepositSheet) {
-        DepositModalSheet(
-            paymentConfig = paymentConfig,
-            gStrings = gStrings,
-            onDismiss = { showDepositSheet = false },
-            onSubmit = { ch, amt, phone, trx ->
-                onSubmitDeposit(ch, amt, phone, trx) { showDepositSheet = false }
-            }
-        )
+        if (pipraPayConfig.autoDepositEnabled) {
+            PipraPayDepositSheet(
+                paymentConfig = paymentConfig,
+                pipraPayConfig = pipraPayConfig,
+                pipraPayUiState = pipraPayUiState,
+                defaultName = defaultPayerName,
+                defaultContact = defaultPayerContact,
+                isBn = gStrings.isBn,
+                onDismiss = { showDepositSheet = false },
+                onStartAutoDeposit = { amount, fullName, contact, method ->
+                    onStartPipraPayDeposit(amount, fullName, contact, method) {
+                        showDepositSheet = false
+                    }
+                }
+            )
+        } else {
+            DepositModalSheet(
+                paymentConfig = paymentConfig,
+                gStrings = gStrings,
+                onDismiss = { showDepositSheet = false },
+                onSubmit = { ch, amt, phone, trx ->
+                    onSubmitDeposit(ch, amt, phone, trx) { showDepositSheet = false }
+                }
+            )
+        }
     }
 
     if (showWithdrawSheet) {
@@ -274,6 +311,15 @@ fun PlayWalletsTabContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (securityAudit != null && isDeviceRestricted) {
+            item(key = "wallet_security_restricted_banner") {
+                DeviceRestrictedBanner(
+                    report = securityAudit,
+                    onShowDetails = onShowSecurityDetails
+                )
+            }
+        }
+
         // 1. Standalone Real-Time Firestore-Synced Tournament Wallet + Transaction History View
         item(key = "tournament_wallet_hero") {
             TournamentWalletView(
@@ -284,10 +330,203 @@ fun PlayWalletsTabContent(
                 onlineAuth = onlineAuth,
                 isBn = gStrings.isBn,
                 onSignInGoogle = onSignInGoogle,
-                onOpenDeposit = { showDepositSheet = true },
-                onOpenWithdraw = { showWithdrawSheet = true },
-                onOpenTransferToGame = { showTransferDialog = true }
+                onOpenDeposit = {
+                    if (isDeviceRestricted) onShowSecurityDetails() else showDepositSheet = true
+                },
+                onOpenWithdraw = {
+                    if (isDeviceRestricted) onShowSecurityDetails() else showWithdrawSheet = true
+                },
+                onOpenTransferToGame = {
+                    if (isDeviceRestricted) onShowSecurityDetails() else showTransferDialog = true
+                }
             )
+        }
+
+        // 1B. Active Deposit Mode Pill & Pending PipraPay Recovery Banner
+        item(key = "piprapay_mode_status") {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (pipraPayConfig.autoDepositEnabled) Color(0x1A16A34A) else MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(
+                    1.dp,
+                    if (pipraPayConfig.autoDepositEnabled) Color(0x6622C55E) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("wallet_deposit_mode_badge")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (pipraPayConfig.autoDepositEnabled) Icons.Default.Bolt else Icons.Default.Payments,
+                        contentDescription = null,
+                        tint = if (pipraPayConfig.autoDepositEnabled) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (pipraPayConfig.autoDepositEnabled) {
+                            if (gStrings.isBn) "অটো ডিপোজিট চালু (PipraPay) • পেমেন্ট করলেই সাথে সাথে ব্যালেন্স যোগ হবে"
+                            else "Instant Auto Deposit Active (PipraPay) • Auto-credits on payment"
+                        } else {
+                            if (gStrings.isBn) "ম্যানুয়াল ডিপোজিট মোড চালু • অ্যাডমিন ভেরিফিকেশনের পর ব্যালেন্স যোগ হবে"
+                            else "Manual Approval Deposit Mode Active • Verified by Admin"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // 1C. Dedicated Transaction History Screen Entry Card (30-Day Rolling History)
+        item(key = "wallet_transaction_history_entry") {
+            val royal = com.example.ui.theme.LocalMidnightRoyalColors.current
+            val pendingCount = remember(requests) { requests.count { it.status == WalletRequestStatus.PENDING } }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = royal.surfaceCard,
+                border = BorderStroke(1.dp, royal.gold.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpenTransactionHistory)
+                    .testTag("wallet_open_transaction_history_btn")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(royal.gold.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = if (gStrings.isBn) "ট্রানজেকশন হিস্ট্রি" else "Transaction History",
+                                tint = royal.gold,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (gStrings.isBn) "ট্রানজেকশন হিস্ট্রি" else "Transaction History",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = royal.textPrimary
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = royal.primary.copy(alpha = 0.18f)
+                                ) {
+                                    Text(
+                                        text = "${requests.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = royal.primary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (gStrings.isBn) {
+                                    "ডিপোজিট ও উইথড্রয়াল • পেন্ডিং ($pendingCount) • ৩০ দিন পর অটো ডিলিট"
+                                } else {
+                                    "Deposits & Withdrawals • Pending ($pendingCount) • Auto-deletes after 30 days"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = royal.textSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = royal.gold
+                    )
+                }
+            }
+        }
+
+        pipraPayUiState.pendingSession?.let { pending ->
+            item(key = "piprapay_pending_banner") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0x1AF59E0B),
+                    border = BorderStroke(1.2.dp, Color(0xFFF59E0B)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("piprapay_pending_recovery_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = Color(0xFFD97706),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (gStrings.isBn) "পেন্ডিং PipraPay পেমেন্ট ভেরিফাই করুন" else "Pending PipraPay Payment Verification",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Text(
+                            text = "Amount: ${formatCoins(pending.requestedAmount)} • Ref: ${pending.ppId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onVerifyPendingPipraPay(pending.ppId) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("piprapay_pending_verify_btn")
+                            ) {
+                                Text(if (gStrings.isBn) "ভেরিফাই ও ক্লেইম" else "Verify & Claim", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onDiscardPendingPipraPay,
+                                modifier = Modifier.testTag("piprapay_pending_dismiss_btn")
+                            ) {
+                                Text(if (gStrings.isBn) "বাদ দিন" else "Dismiss")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // 2. Game Wallet Card (100% Cashback + Locked Reverse Badge)

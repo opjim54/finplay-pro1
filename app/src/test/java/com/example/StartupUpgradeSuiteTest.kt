@@ -63,7 +63,7 @@ import org.robolectric.annotation.Config
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class StartupUpgradeSuiteTest {
 
     @After
@@ -635,7 +635,7 @@ class StartupUpgradeSuiteTest {
 
         // Verify PBKDF2 pure-HmacSHA256 fallback matches SecretKeyFactory exactly
         val fallbackBytes = com.example.security.CryptoUtil.derivePbkdf2HmacSha256Fallback(
-            password = "FINPLAY-ADMIN-2026".toByteArray(Charsets.UTF_8),
+            password = "1".toByteArray(Charsets.UTF_8),
             salt = com.example.security.CryptoUtil.SEALED_ADMIN_KEY_SALT.toByteArray(Charsets.UTF_8),
             iterations = 120_000,
             dkLen = 32
@@ -645,22 +645,22 @@ class StartupUpgradeSuiteTest {
         assertEquals(com.example.security.CryptoUtil.SEALED_ADMIN_KEY_HASH, fallbackHash)
 
         // Verify Admin Key login (including whitespace trimming) sets isAdminSession = true
-        val keyRes = repo.authenticateAdminDetailed("  FINPLAY-ADMIN-2026  ")
+        val keyRes = repo.authenticateAdminDetailed("  1  ")
         assertTrue(keyRes is FinanceRepository.AdminAuthResult.Success)
         assertTrue(repo.prefs.getSnapshot().isAdminSession)
         repo.logout()
         assertFalse(repo.prefs.getSnapshot().isAdminSession)
 
         // Verify Admin Password also unlocks the Admin Portal Key dialog
-        val passInKeyDialog = repo.authenticateAdminDetailed("FinPlay@Admin2026")
+        val passInKeyDialog = repo.authenticateAdminDetailed("1")
         assertTrue(passInKeyDialog is FinanceRepository.AdminAuthResult.Success)
         assertTrue(repo.prefs.getSnapshot().isAdminSession)
         repo.logout()
 
-        // Verify Secret Admin Login on the main Login screen sets isAdminSession = true
+        // Verify Secret Admin Login on the main Login screen sets isAdminSession = true (default: jim / 1)
         val adminRes = repo.authenticateUserOrSecretAdmin(
-            username = "finplay_root",
-            password = "FinPlay@Admin2026",
+            username = "jim",
+            password = "1",
             remember = false
         )
         assertTrue(adminRes.isSuccess)
@@ -695,10 +695,11 @@ class StartupUpgradeSuiteTest {
         assertEquals(sholo.turn, sholoDecoded!!.turn)
         assertEquals(sholo.board, sholoDecoded.board)
 
-        val snakes = SnakesLaddersEngine.rollAndMove(SnakesLaddersEngine.newGame(2, playVsBot = false), forcedDice = 4).nextState
+        val rolledConquest = SnakesLaddersEngine.rollDice(SnakesLaddersEngine.newGame(2, playVsBot = false), forcedDieA = 4, forcedDieB = 2)
+        val snakes = SnakesLaddersEngine.applyMove(rolledConquest, SnakesLaddersEngine.legalMoves(rolledConquest).first())
         val snakesDecoded = OnlineMatchSerializer.decodeSnakes(OnlineMatchSerializer.encodeSnakes(snakes), hostName = "P1", guestName = "P2")
         assertNotNull(snakesDecoded)
-        assertEquals(snakes.players[0].position, snakesDecoded!!.players[0].position)
+        assertEquals(snakes.players[0].heroes[0].position, snakesDecoded!!.players[0].heroes[0].position)
         assertEquals(snakes.currentTurnIndex, snakesDecoded.currentTurnIndex)
     }
 
@@ -844,7 +845,7 @@ class StartupUpgradeSuiteTest {
 
         val (prunedLedgerCount, prunedReqCount) = walletRepo.pruneOldWalletHistory(nowMillis = now)
         assertEquals(1, prunedLedgerCount)
-        assertEquals(2, prunedReqCount)
+        assertEquals(3, prunedReqCount)
 
         val keptLedger = walletRepo.observeLedger(p1).first()
         assertFalse(keptLedger.any { it.note == "Old 40-day ledger entry" })
@@ -853,8 +854,8 @@ class StartupUpgradeSuiteTest {
         val keptRequests = walletRepo.observeUserRequests(p1).first()
         assertFalse(keptRequests.any { it.transactionId == "OLD_DEP_40D" })
         assertFalse(keptRequests.any { it.accountNumber == "01811000002" })
+        assertFalse(keptRequests.any { it.accountNumber == "01911000004" })
         assertTrue(keptRequests.any { it.transactionId == "FRESH_DEP_5D" })
-        assertTrue(keptRequests.any { it.status == com.example.data.local.WalletRequestStatus.PENDING })
 
         memDb.close()
     }

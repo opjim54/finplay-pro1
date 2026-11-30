@@ -25,20 +25,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CreditScore
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ShoppingCartCheckout
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AccountEntity
@@ -144,9 +146,9 @@ fun WealthHubScreen(
         Triple(WealthSection.CATEGORIES, strings.categories, Icons.Default.Category),
         Triple(WealthSection.RECURRING, strings.recurringTransactions, Icons.Default.Repeat),
         Triple(WealthSection.LOANS_EMI, strings.loansAndDebts, Icons.Default.CreditScore),
-        Triple(WealthSection.INVESTMENTS, strings.investments, Icons.Default.TrendingUp),
+        Triple(WealthSection.INVESTMENTS, strings.investments, Icons.AutoMirrored.Filled.TrendingUp),
         Triple(WealthSection.WISHLIST, strings.wishlist, Icons.Default.ShoppingCartCheckout),
-        Triple(WealthSection.NOTES, strings.financialNotes, Icons.Default.Notes),
+        Triple(WealthSection.NOTES, strings.financialNotes, Icons.AutoMirrored.Filled.Notes),
         Triple(WealthSection.QR_LOG, strings.qrRecords, Icons.Default.QrCode2)
     )
 
@@ -205,7 +207,7 @@ fun WealthHubScreen(
                     userId, profileId, currencyCode, wishlist, onSaveWishlist, onDeleteWishlist
                 )
                 WealthSection.NOTES -> FinancialNotesSection(
-                    userId, notes, onSaveNote, onDeleteNote
+                    userId, profileId, notes, onSaveNote, onDeleteNote
                 )
                 WealthSection.QR_LOG -> QrPaymentsLogSection(
                     currencyCode, transactions, accounts, categories
@@ -816,12 +818,12 @@ private fun RecurringSection(
                 Button(onClick = { showForm = true }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.addRecurring)
+                    Text(strings.addRecurring, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(onClick = onRunNow) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.runDueNow)
+                    Text(strings.runDueNow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -855,8 +857,19 @@ private fun RecurringSection(
         var amountStr by remember { mutableStateOf("") }
         var type by remember { mutableStateOf(TransactionType.EXPENSE) }
         var freq by remember { mutableStateOf(RecurringFrequency.MONTHLY) }
-        var catId by remember { mutableLongStateOf(categories.firstOrNull()?.id ?: 0L) }
-        var accId by remember { mutableLongStateOf(accounts.firstOrNull()?.id ?: 0L) }
+        var catId by remember(profileId) {
+            mutableLongStateOf(categories.firstOrNull { it.type == TransactionType.EXPENSE }?.id ?: categories.firstOrNull()?.id ?: 0L)
+        }
+        var accId by remember(profileId) { mutableLongStateOf(accounts.firstOrNull()?.id ?: 0L) }
+        LaunchedEffect(type, categories, accounts) {
+            val matchingCats = categories.filter { it.type == type }
+            if (matchingCats.isNotEmpty() && matchingCats.none { it.id == catId }) {
+                catId = matchingCats.first().id
+            }
+            if (accounts.isNotEmpty() && accounts.none { it.id == accId }) {
+                accId = accounts.first().id
+            }
+        }
         AlertDialog(
             onDismissRequest = { showForm = false },
             title = { Text(strings.addRecurring) },

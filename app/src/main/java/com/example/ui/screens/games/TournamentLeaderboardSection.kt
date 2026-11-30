@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -418,7 +418,7 @@ fun TournamentEarningsBreakdownBanner(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.TrendingUp,
+                        imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                         contentDescription = "Potential Earnings",
                         tint = accent,
                         modifier = Modifier.size(15.dp)
@@ -437,7 +437,7 @@ fun TournamentEarningsBreakdownBanner(
                     val roiTag = if (estimate.isFreeEntry) {
                         if (isBn) "ফ্রি এন্ট্রি" else "FREE ROI"
                     } else {
-                        String.format("%.1fx • +%d%% ROI", estimate.returnMultiplier, estimate.roiPercent.roundToInt())
+                        String.format(java.util.Locale.US, "%.1fx • +%d%% ROI", estimate.returnMultiplier, estimate.roiPercent.roundToInt())
                     }
                     Text(
                         text = roiTag,

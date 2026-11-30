@@ -39,13 +39,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -458,7 +458,7 @@ fun AiAssistantScreen(
                                                         },
                                                         modifier = Modifier.size(32.dp)
                                                     ) {
-                                                        Icon(Icons.Default.NoteAdd, contentDescription = strings.saveToNote, modifier = Modifier.size(15.dp))
+                                                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = strings.saveToNote, modifier = Modifier.size(15.dp))
                                                     }
                                                 }
                                             }

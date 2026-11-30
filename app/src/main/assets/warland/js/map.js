@@ -6,12 +6,14 @@ class WarLandMap {
     constructor(scene) {
         this.scene = scene;
         this.colliders = []; // AABB { min: Vector3, max: Vector3, isStairs: bool, topY: float, isObstacle: bool }
+        this.cylinderColliders = []; // Solid circular boulder/pillar colliders { x, z, radius, minY, maxY }
         this.walkableSurfaces = []; // Y-planes { y, minX, maxX, minZ, maxZ }
         this.walkableRamps = []; // Ramps { minX, maxX, minZ, maxZ, yStart, yEnd, dir: 1|-1, axis: 'z'|'x' }
         this.spatialGrid = new Map(); // Spatial partition for 60fps fast collision
         this.gridCellSize = 25;
         this.buildingConfigs = [];
         this.buildingFootprints = []; // { minX, maxX, minZ, maxZ } for zero-overlap prop placement
+        this.enterableRoomSpawns = []; // Interior floor & rooftop Vector3 coordinates for world loot
         this.roadRects = [];          // { minX, maxX, minZ, maxZ } for zero-overlap tree/rock placement
         this.spawnPoints = [];
         this.blimp = null;
@@ -19,6 +21,37 @@ class WarLandMap {
         this.blimpAngle = 0;
         this.waterTime = 0;
         this.islandRadius = 520;
+        this.isMobileWebView = /Android|wv|Mobile/i.test(navigator.userAgent || '') || !!window.AndroidBridge;
+    }
+
+    // Builds a sleek high-FPS staircase visual (sloped stringer ramp + 3 accent treads = 4 meshes instead of 12!)
+    // while keeping smooth walkable ramp physics 100% identical for climbing all floors & rooftops!
+    addStairFlightVisual(bGroup, stairX, stairStartZ, dirZ, baseY, floorH, stepW, stepRun, mat) {
+        const slopeLen = Math.hypot(stepRun, floorH);
+        const slopeAngle = Math.atan2(floorH, stepRun);
+        const midZ = stairStartZ + dirZ * (stepRun * 0.5);
+        const midY = baseY + floorH * 0.5;
+
+        const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(stepW, 0.24, slopeLen), mat);
+        rampMesh.position.set(stairX, midY - 0.12, midZ);
+        rampMesh.rotation.x = dirZ > 0 ? -slopeAngle : slopeAngle;
+        bGroup.add(rampMesh);
+
+        // 3 clean step accent treads for tactical readability at minimal draw-call cost
+        const treadCount = this.isMobileWebView ? 3 : 6;
+        const treadD = stepRun / treadCount;
+        const treadH = floorH / treadCount;
+        for (let i = 0; i < treadCount; i++) {
+            const ty = baseY + (i + 0.5) * treadH;
+            const tz = stairStartZ + dirZ * (i + 0.5) * treadD;
+            const tread = new THREE.Mesh(new THREE.BoxGeometry(stepW + 0.04, 0.14, Math.min(0.45, treadD * 0.65)), mat);
+            tread.position.set(stairX, ty, tz);
+            bGroup.add(tread);
+        }
+    }
+
+    addCylinderCollider(x, z, radius, minY = 0, maxY = 4.5) {
+        this.cylinderColliders.push({ x, z, radius, minY, maxY });
     }
 
     registerFootprint(cx, cz, halfW, halfD) {
@@ -108,8 +141,10 @@ class WarLandMap {
     }
 
     createTerrainAndOcean() {
+        const allowShadows = !this.isMobileWebView;
         // 1. Vast Ocean Water Plane with Sun Specular (3600m x 3600m)
-        const waterGeom = new THREE.PlaneGeometry(3600, 3600, 32, 32);
+        const waterSegs = this.isMobileWebView ? 12 : 32;
+        const waterGeom = new THREE.PlaneGeometry(3600, 3600, waterSegs, waterSegs);
         const waterMat = new THREE.MeshStandardMaterial({
             color: 0x0284C7,
             roughness: 0.15,
@@ -122,22 +157,24 @@ class WarLandMap {
         this.water.position.y = -0.55;
         this.scene.add(this.water);
 
-        // 2. High-Vibrancy Tropical Grass Texture (512x512)
+        // 2. High-Vibrancy Tropical Grass Texture (256px on mobile for instant startup, 512px on desktop)
+        const grassDim = this.isMobileWebView ? 256 : 512;
         const groundCanvas = document.createElement('canvas');
-        groundCanvas.width = 512;
-        groundCanvas.height = 512;
+        groundCanvas.width = grassDim;
+        groundCanvas.height = grassDim;
         const gctx = groundCanvas.getContext('2d');
 
         // Radiant tropical emerald grass base
         gctx.fillStyle = '#16A34A';
-        gctx.fillRect(0, 0, 512, 512);
+        gctx.fillRect(0, 0, grassDim, grassDim);
 
         // Sunlit green and lime grass blades
         const grassHues = ['#15803D', '#22C55E', '#4ADE80', '#166534', '#86EFAC'];
-        for (let i = 0; i < 9000; i++) {
-            const gx = Math.random() * 512;
-            const gy = Math.random() * 512;
-            const radius = Math.random() * 4.5 + 1.2;
+        const bladeCount = this.isMobileWebView ? 1200 : 9000;
+        for (let i = 0; i < bladeCount; i++) {
+            const gx = Math.random() * grassDim;
+            const gy = Math.random() * grassDim;
+            const radius = Math.random() * (this.isMobileWebView ? 3.2 : 4.5) + 1.2;
             gctx.fillStyle = grassHues[Math.floor(Math.random() * grassHues.length)];
             gctx.beginPath();
             gctx.arc(gx, gy, radius, 0, Math.PI * 2);
@@ -150,7 +187,7 @@ class WarLandMap {
         groundTex.repeat.set(62, 62);
 
         // Main Island Ground Surface (Expanded 520m Radius, Top sits at Y = 0.0)
-        const islandGeom = new THREE.CylinderGeometry(520, 555, 3.0, 72);
+        const islandGeom = new THREE.CylinderGeometry(520, 555, 3.0, this.isMobileWebView ? 48 : 72);
         const islandMat = new THREE.MeshStandardMaterial({
             map: groundTex,
             roughness: 0.75,
@@ -158,7 +195,7 @@ class WarLandMap {
         });
         const island = new THREE.Mesh(islandGeom, islandMat);
         island.position.y = -1.5; // Top face sits at Y = 0.0!
-        island.receiveShadow = true;
+        island.receiveShadow = allowShadows;
         this.scene.add(island);
 
         // Walkable ground plane at Y = 0
@@ -171,7 +208,7 @@ class WarLandMap {
         });
 
         // 3. Sandy Shoreline Ring (475m to 530m, sits at Y = 0.02)
-        const sandGeom = new THREE.RingGeometry(475, 530, 72);
+        const sandGeom = new THREE.RingGeometry(475, 530, this.isMobileWebView ? 48 : 72);
         const sandMat = new THREE.MeshStandardMaterial({
             color: 0xFDE047,
             roughness: 0.9,
@@ -181,7 +218,7 @@ class WarLandMap {
         const sand = new THREE.Mesh(sandGeom, sandMat);
         sand.rotation.x = -Math.PI / 2;
         sand.position.y = 0.02;
-        sand.receiveShadow = true;
+        sand.receiveShadow = allowShadows;
         this.scene.add(sand);
     }
 
@@ -303,103 +340,106 @@ class WarLandMap {
             { name: 'bina.014', x: -245, z: 125,  rot: 0 }
         ];
 
-        cityConfigs.forEach(cfg => {
-            const b = window.blenderAssetLoader.createCityBuildingInstance(cfg.name, cfg.x, cfg.z, cfg.rot);
-            if (b) {
-                this.scene.add(b);
-                const ws = b.userData.worldBoxSize || new THREE.Vector3(24, 36, 24);
-                this.addBoxCollider(new THREE.Vector3(cfg.x, ws.y / 2, cfg.z), ws, true, ws.y);
-                this.registerFootprint(cfg.x, cfg.z, ws.x / 2 + 2.5, ws.z / 2 + 2.5);
-                this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w: ws.x, d: ws.z, type: 'city', rot: 0 });
-            }
+        const activeCity = this.isMobileWebView ? cityConfigs.filter((_, i) => i % 3 === 0) : cityConfigs;
+        activeCity.forEach((cfg, idx) => {
+            // Every downtown building is genuinely enterable with open doorways, interior floors & stairs!
+            const bType = (idx % 3 === 0) ? 'tower4' : ((idx % 3 === 1) ? 'townhouse' : 'villa');
+            const w = (bType === 'tower4') ? 15 : ((bType === 'townhouse') ? 12 : 16);
+            const d = (bType === 'tower4') ? 13 : ((bType === 'townhouse') ? 12 : 14);
+            this.buildAccessibleBuilding(cfg.x, cfg.z, bType, 0);
+            this.registerFootprint(cfg.x, cfg.z, w / 2 + 2.5, d / 2 + 2.5);
+            this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w, d, type: bType, rot: 0 });
         });
 
-        // Supplied Multi-Story Commercial Apartment Towers (building_multistory.glb)
+        // Multi-Story Enterable Commercial Apartment Towers
         const multiConfigs = [
-            { x: -140, z: 55,   rot: 0 },
-            { x: -140, z: 115,  rot: Math.PI / 2 },
-            { x: -305, z: -185, rot: 0 },
-            { x: -295, z: 135,  rot: Math.PI }
+            { x: -140, z: 55 },
+            { x: -140, z: 115 },
+            { x: -305, z: -185 },
+            { x: -295, z: 135 }
         ];
-        multiConfigs.forEach(cfg => {
-            const m = window.blenderAssetLoader.createBuildingInstance('multistory', cfg.x, cfg.z, cfg.rot);
-            if (m) {
-                this.scene.add(m);
-                m.updateMatrixWorld(true);
-                const wb = new THREE.Box3().setFromObject(m);
-                const ws = new THREE.Vector3();
-                wb.getSize(ws);
-                this.addBoxCollider(new THREE.Vector3(cfg.x, ws.y / 2, cfg.z), ws, true, ws.y);
-                this.registerFootprint(cfg.x, cfg.z, ws.x / 2 + 2.5, ws.z / 2 + 2.5);
-                this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w: ws.x, d: ws.z, type: 'city', rot: 0 });
-            }
+        const activeMulti = this.isMobileWebView ? multiConfigs.slice(0, 2) : multiConfigs;
+        activeMulti.forEach((cfg, idx) => {
+            const bType = (idx % 2 === 0) ? 'tower4' : 'townhouse';
+            const w = (bType === 'tower4') ? 15 : 12;
+            const d = (bType === 'tower4') ? 13 : 12;
+            this.buildAccessibleBuilding(cfg.x, cfg.z, bType, 0);
+            this.registerFootprint(cfg.x, cfg.z, w / 2 + 2.5, d / 2 + 2.5);
+            this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w, d, type: bType, rot: 0 });
         });
     }
 
-    // ── NORTH-EAST MODERN RESIDENTIAL SUBURB (building_modern_houses.glb) ────
+    // ── NORTH-EAST MODERN RESIDENTIAL SUBURB (100% Enterable Houses & Villas) ──
     createModernResidentialDistrict() {
-        if (!window.blenderAssetLoader) return;
-        // Cleanly laid out around Suburb Boulevard (x=165) & Cross Street (z=-170) with ZERO overlaps
         const modernConfigs = [
             // South-West Quadrant of NE Suburb (x: 80..135, z: -55..-140)
-            { idx: 0,  x: 92,  z: -62,  rot: 0 },
-            { idx: 1,  x: 132, z: -62,  rot: 0 },
-            { idx: 2,  x: 92,  z: -118, rot: Math.PI },
-            { idx: 3,  x: 132, z: -118, rot: Math.PI },
+            { idx: 0,  x: 92,  z: -62  },
+            { idx: 1,  x: 132, z: -62  },
+            { idx: 2,  x: 92,  z: -118 },
+            { idx: 3,  x: 132, z: -118 },
             // South-East Quadrant of NE Suburb (x: 200..295, z: -62..-125)
-            { idx: 4,  x: 205, z: -62,  rot: 0 },
-            { idx: 5,  x: 255, z: -62,  rot: 0 },
-            { idx: 6,  x: 205, z: -118, rot: Math.PI },
-            { idx: 7,  x: 255, z: -118, rot: Math.PI },
-            { idx: 8,  x: 300, z: -90,  rot: -Math.PI / 2 },
+            { idx: 4,  x: 205, z: -62  },
+            { idx: 5,  x: 255, z: -62  },
+            { idx: 6,  x: 205, z: -118 },
+            { idx: 7,  x: 255, z: -118 },
+            { idx: 8,  x: 300, z: -90  },
             // North-West Quadrant of NE Suburb (x: 85..135, z: -210..-285)
-            { idx: 9,  x: 92,  z: -215, rot: 0 },
-            { idx: 10, x: 132, z: -215, rot: 0 },
-            { idx: 11, x: 112, z: -275, rot: Math.PI },
+            { idx: 9,  x: 92,  z: -215 },
+            { idx: 10, x: 132, z: -215 },
+            { idx: 11, x: 112, z: -275 },
             // North-East Quadrant of NE Suburb (x: 205..270, z: -215..-275)
-            { idx: 12, x: 205, z: -215, rot: 0 },
-            { idx: 13, x: 258, z: -215, rot: -Math.PI / 4 },
-            { idx: 14, x: 225, z: -275, rot: Math.PI }
+            { idx: 12, x: 205, z: -215 },
+            { idx: 13, x: 258, z: -215 },
+            { idx: 14, x: 225, z: -275 }
         ];
 
-        modernConfigs.forEach(cfg => {
-            const h = window.blenderAssetLoader.createModernHouseInstance(cfg.idx, cfg.x, cfg.z, cfg.rot, 1.25);
-            if (h) {
-                this.scene.add(h);
-                const ws = h.userData.worldBoxSize || new THREE.Vector3(15, 9, 13);
-                this.addBoxCollider(new THREE.Vector3(cfg.x, ws.y / 2, cfg.z), ws, true, ws.y);
-                this.registerFootprint(cfg.x, cfg.z, ws.x / 2 + 2.5, ws.z / 2 + 2.5);
-                this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w: ws.x, d: ws.z, type: 'modern', rot: 0 });
-            }
+        const activeModern = this.isMobileWebView ? modernConfigs.filter((_, i) => i % 3 === 0) : modernConfigs;
+        activeModern.forEach(cfg => {
+            const bType = (cfg.idx % 3 === 2) ? 'townhouse' : 'villa';
+            const w = (bType === 'townhouse') ? 12 : 16;
+            const d = (bType === 'townhouse') ? 12 : 14;
+            this.buildAccessibleBuilding(cfg.x, cfg.z, bType, 0);
+            this.registerFootprint(cfg.x, cfg.z, w / 2 + 2.5, d / 2 + 2.5);
+            this.buildingConfigs.push({ x: cfg.x, z: cfg.z, w, d, type: bType, rot: 0 });
         });
     }
 
     createMultiStoryBuildings() {
         // Enterable multi-floor buildings with interior stairs, balconies & rooftops — zero overlap with GLB districts!
-        const buildingConfigs = [
+        const allBuildingConfigs = [
             // Central Crossroads Tactical Hub (near 0,0)
-            { x: 38,  z: -38,  type: 'villa',     rot: 0, w: 16, d: 14 },
-            { x: -42, z: -44,  type: 'townhouse', rot: 0, w: 12, d: 12 },
-            { x: 42,  z: 44,   type: 'barracks',  rot: 0, w: 22, d: 10 },
-            { x: -42, z: 42,   type: 'villa',     rot: 0, w: 16, d: 14 },
+            { x: 38,  z: -38,  type: 'villa',     rot: 0, w: 16, d: 14, core: true },
+            { x: -42, z: -44,  type: 'townhouse', rot: 0, w: 12, d: 12, core: true },
+            { x: 42,  z: 44,   type: 'barracks',  rot: 0, w: 22, d: 10, core: true },
+            { x: -42, z: 42,   type: 'villa',     rot: 0, w: 16, d: 14, core: true },
+
+            // Iconic 4-Story Enterable Tactical Towers (All 4 Floors + Rooftop Chad!)
+            { x: 44,  z: -94,  type: 'tower4',    rot: 0, w: 15, d: 13, core: true },
+            { x: -44, z: -108, type: 'tower4',    rot: 0, w: 15, d: 13, core: false },
+            { x: 38,  z: 92,   type: 'tower4',    rot: 0, w: 15, d: 13, core: false },
+            { x: -40, z: 108,  type: 'tower4',    rot: 0, w: 15, d: 13, core: true },
 
             // North Hills Compound (along NS Highway North)
-            { x: -42, z: -180, type: 'villa',     rot: 0, w: 16, d: 14 },
-            { x: 40,  z: -195, type: 'townhouse', rot: 0, w: 12, d: 12 },
-            { x: -38, z: -275, type: 'barracks',  rot: 0, w: 22, d: 10 },
-            { x: 42,  z: -285, type: 'villa',     rot: 0, w: 16, d: 14 },
+            { x: -42, z: -180, type: 'villa',     rot: 0, w: 16, d: 14, core: true },
+            { x: 40,  z: -195, type: 'townhouse', rot: 0, w: 12, d: 12, core: false },
+            { x: -38, z: -275, type: 'barracks',  rot: 0, w: 22, d: 10, core: true },
+            { x: 42,  z: -285, type: 'villa',     rot: 0, w: 16, d: 14, core: false },
 
             // South-Central Military Garrison (between EW highway and South Industrial road)
-            { x: -72, z: 95,   type: 'townhouse', rot: 0, w: 12, d: 12 },
-            { x: -65, z: 155,  type: 'barracks',  rot: 0, w: 22, d: 10 },
-            { x: 48,  z: 135,  type: 'townhouse', rot: 0, w: 12, d: 12 },
-            { x: 105, z: 90,   type: 'villa',     rot: 0, w: 16, d: 14 },
-            { x: 105, z: 160,  type: 'barracks',  rot: 0, w: 22, d: 10 },
+            { x: -72, z: 95,   type: 'townhouse', rot: 0, w: 12, d: 12, core: false },
+            { x: -65, z: 155,  type: 'barracks',  rot: 0, w: 22, d: 10, core: true },
+            { x: 48,  z: 135,  type: 'townhouse', rot: 0, w: 12, d: 12, core: true },
+            { x: 105, z: 90,   type: 'villa',     rot: 0, w: 16, d: 14, core: false },
+            { x: 105, z: 160,  type: 'barracks',  rot: 0, w: 22, d: 10, core: false },
 
             // East Airbase Hangars (flanking West side of Runway x=255)
-            { x: 198, z: 105,  type: 'hangar',    rot: 0, w: 20, d: 28 },
-            { x: 198, z: 225,  type: 'hangar',    rot: 0, w: 20, d: 28 }
+            { x: 198, z: 105,  type: 'hangar',    rot: 0, w: 20, d: 28, core: true },
+            { x: 198, z: 225,  type: 'hangar',    rot: 0, w: 20, d: 28, core: true }
         ];
+
+        const buildingConfigs = this.isMobileWebView
+            ? allBuildingConfigs.filter(c => c.core)
+            : allBuildingConfigs;
 
         this.buildingConfigs.push(...buildingConfigs);
         buildingConfigs.forEach(cfg => {
@@ -412,14 +452,16 @@ class WarLandMap {
         if (this._buildingMats) return this._buildingMats;
 
         // 1. Warm Mediterranean Stucco Plaster Texture
+        const stuccoDim = this.isMobileWebView ? 128 : 256;
         const stuccoCanvas = document.createElement('canvas');
-        stuccoCanvas.width = 256; stuccoCanvas.height = 256;
+        stuccoCanvas.width = stuccoDim; stuccoCanvas.height = stuccoDim;
         const sctx = stuccoCanvas.getContext('2d');
         sctx.fillStyle = '#F5EFE6';
-        sctx.fillRect(0, 0, 256, 256);
+        sctx.fillRect(0, 0, stuccoDim, stuccoDim);
         sctx.fillStyle = '#E8DEC8';
-        for (let i = 0; i < 4000; i++) {
-            sctx.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5);
+        const speckleCount = this.isMobileWebView ? 400 : 4000;
+        for (let i = 0; i < speckleCount; i++) {
+            sctx.fillRect(Math.random() * stuccoDim, Math.random() * stuccoDim, 1.5, 1.5);
         }
         const stuccoTex = new THREE.CanvasTexture(stuccoCanvas);
         stuccoTex.wrapS = THREE.RepeatWrapping; stuccoTex.wrapT = THREE.RepeatWrapping;
@@ -495,6 +537,8 @@ class WarLandMap {
             this.buildEnterableVilla(posX, posZ, mats);
         } else if (type === 'townhouse') {
             this.buildEnterableTownhouse(posX, posZ, mats);
+        } else if (type === 'tower4') {
+            this.buildEnterableFourStoryTower(posX, posZ, mats);
         } else if (type === 'barracks') {
             this.buildEnterableBarracks(posX, posZ, mats);
         } else if (type === 'hangar') {
@@ -510,45 +554,48 @@ class WarLandMap {
         const w = 14, d = 10, h1 = 3.8, h2 = 3.8, totalH = 7.6;
         const halfW = w / 2, halfD = d / 2;
 
-        // Ground Floor Parquet Slab
+        // Ground Floor Parquet Slab (top surface flush at Y = 0.20)
         const floor1 = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), mats.wood);
         floor1.position.set(0, 0.1, 0);
         floor1.receiveShadow = true;
         bGroup.add(floor1);
 
         this.walkableSurfaces.push({
-            y: 0.1,
-            minX: px - halfW, maxX: px + halfW,
-            minZ: pz - halfD, maxZ: pz + halfD
+            y: 0.20,
+            minX: px - halfW - 0.3, maxX: px + halfW + 0.3,
+            minZ: pz - halfD - 0.3, maxZ: pz + halfD + 0.3
         });
 
+        // Record interior ground, 2nd floor & rooftop points for rich building loot
+        this.enterableRoomSpawns.push(
+            { x: px + 2.2, y: 0.35, z: pz + 0.5 },
+            { x: px - 1.5, y: 4.15, z: pz + 1.2 },
+            { x: px + 1.8, y: 7.95, z: pz - 0.8 }
+        );
+
         // Stone Base Plinth Around Exterior
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.2, d + 0.5), mats.brick);
-        plinth.position.set(0, 0.1, 0);
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.18, d + 0.5), mats.brick);
+        plinth.position.set(0, 0.09, 0);
         bGroup.add(plinth);
 
-        // FLOOR 1 EXTERIOR WALLS (Doorway: 3.2m wide, X: -1.6 to +1.6)
-        const fwL = new THREE.Mesh(new THREE.BoxGeometry(5.2, h1, 0.4), mats.stucco);
-        fwL.position.set(-4.2, h1 / 2, halfD);
-        fwL.castShadow = true; bGroup.add(fwL);
-        this.addBoxCollider(new THREE.Vector3(px - 4.2, h1 / 2, pz + halfD), new THREE.Vector3(5.2, h1, 0.4), true, h1);
+        // FLOOR 1 EXTERIOR WALLS — Wide 3.6m Open Front (+Z) & Back (-Z) Doorways so you can walk straight in!
+        for (const zSign of [1, -1]) {
+            const cz = zSign * halfD;
+            const fwL = new THREE.Mesh(new THREE.BoxGeometry(5.2, h1, 0.4), mats.stucco);
+            fwL.position.set(-4.4, h1 / 2, cz);
+            fwL.castShadow = true; bGroup.add(fwL);
+            this.addBoxCollider(new THREE.Vector3(px - 4.4, h1 / 2, pz + cz), new THREE.Vector3(5.2, h1, 0.4), true, h1);
 
-        const fwR = new THREE.Mesh(new THREE.BoxGeometry(5.2, h1, 0.4), mats.stucco);
-        fwR.position.set(4.2, h1 / 2, halfD);
-        fwR.castShadow = true; bGroup.add(fwR);
-        this.addBoxCollider(new THREE.Vector3(px + 4.2, h1 / 2, pz + halfD), new THREE.Vector3(5.2, h1, 0.4), true, h1);
+            const fwR = new THREE.Mesh(new THREE.BoxGeometry(5.2, h1, 0.4), mats.stucco);
+            fwR.position.set(4.4, h1 / 2, cz);
+            fwR.castShadow = true; bGroup.add(fwR);
+            this.addBoxCollider(new THREE.Vector3(px + 4.4, h1 / 2, pz + cz), new THREE.Vector3(5.2, h1, 0.4), true, h1);
 
-        // Doorway Lintel Header (above 2.7m)
-        const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(3.6, h1 - 2.7, 0.45), mats.trim);
-        doorLintel.position.set(0, 2.7 + (h1 - 2.7) / 2, halfD);
-        bGroup.add(doorLintel);
-        this.addBoxCollider(new THREE.Vector3(px, 2.7 + (h1 - 2.7) / 2, pz + halfD), new THREE.Vector3(3.6, h1 - 2.7, 0.45), true, h1);
-
-        // Back Wall
-        const bw = new THREE.Mesh(new THREE.BoxGeometry(w, h1, 0.4), mats.stucco);
-        bw.position.set(0, h1 / 2, -halfD);
-        bw.castShadow = true; bGroup.add(bw);
-        this.addBoxCollider(new THREE.Vector3(px, h1 / 2, pz - halfD), new THREE.Vector3(w, h1, 0.4), true, h1);
+            // Overhead Doorway Lintel Header (above 2.75m — clear walk-through!)
+            const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, h1 - 2.75, 0.45), mats.trim);
+            doorLintel.position.set(0, 2.75 + (h1 - 2.75) / 2, cz);
+            bGroup.add(doorLintel);
+        }
 
         // Left & Right Walls
         const lw = new THREE.Mesh(new THREE.BoxGeometry(0.4, h1, d), mats.stucco);
@@ -562,22 +609,11 @@ class WarLandMap {
         this.addBoxCollider(new THREE.Vector3(px + halfW, h1 / 2, pz), new THREE.Vector3(0.4, h1, d), true, h1);
 
         // STAIRCASE 1: GROUND TO FLOOR 2 (Inner left wall, front to back)
-        const numSteps = 12;
         const stepWidth = 2.0;
         const stepRun = 5.0;
-        const stepDepth = stepRun / numSteps;
-        const stepHeight = h1 / numSteps;
         const stairStartX = -halfW + 0.6 + stepWidth / 2;
         const stairStartZ = -halfD + 1.2;
-
-        for (let i = 0; i < numSteps; i++) {
-            const sy = (i + 0.5) * stepHeight;
-            const sz = stairStartZ + (i + 0.5) * stepDepth;
-            const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(stepWidth, stepHeight, stepDepth + 0.04), mats.trim);
-            stepMesh.position.set(stairStartX, sy, sz);
-            bGroup.add(stepMesh);
-            this.addBoxCollider(new THREE.Vector3(px + stairStartX, sy, pz + sz), new THREE.Vector3(stepWidth, stepHeight, stepDepth), false, (i + 1) * stepHeight, true);
-        }
+        this.addStairFlightVisual(bGroup, stairStartX, stairStartZ, 1, 0, h1, stepWidth, stepRun, mats.trim);
 
         // Smooth elevation ramp for Staircase 1
         this.addWalkableRamp(
@@ -656,15 +692,7 @@ class WarLandMap {
         // STAIRCASE 2: FLOOR 2 TO ROOFTOP (Along inner right wall, back to front)
         const stair2StartX = halfW - 0.6 - stepWidth / 2;
         const stair2StartZ = halfD - 1.2;
-
-        for (let i = 0; i < numSteps; i++) {
-            const sy = h1 + (i + 0.5) * stepHeight;
-            const sz = stair2StartZ - (i + 0.5) * stepDepth;
-            const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(stepWidth, stepHeight, stepDepth + 0.04), mats.trim);
-            stepMesh.position.set(stair2StartX, sy, sz);
-            bGroup.add(stepMesh);
-            this.addBoxCollider(new THREE.Vector3(px + stair2StartX, sy, pz + sz), new THREE.Vector3(stepWidth, stepHeight, stepDepth), false, h1 + (i + 1) * stepHeight, true);
-        }
+        this.addStairFlightVisual(bGroup, stair2StartX, stair2StartZ, -1, h1, h2, stepWidth, stepRun, mats.trim);
 
         // Walkable ramp for Staircase 2
         this.addWalkableRamp(
@@ -738,32 +766,41 @@ class WarLandMap {
         const w = 10, d = 10, fH = 3.8, totalH = 11.4;
         const halfW = w / 2, halfD = d / 2;
 
-        // Base Floor
+        // Base Floor (top surface flush at Y = 0.20)
         const baseFloor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), mats.concrete);
         baseFloor.position.set(0, 0.1, 0);
         bGroup.add(baseFloor);
 
         this.walkableSurfaces.push({
-            y: 0.1,
-            minX: px - halfW, maxX: px + halfW,
-            minZ: pz - halfD, maxZ: pz + halfD
+            y: 0.20,
+            minX: px - halfW - 0.3, maxX: px + halfW + 0.3,
+            minZ: pz - halfD - 0.3, maxZ: pz + halfD + 0.3
         });
 
-        // Floor 1 Walls with open double doorway (Doorway: 3.2m wide, X: -1.6 to +1.6)
-        const fwL = new THREE.Mesh(new THREE.BoxGeometry(3.4, fH, 0.4), mats.brick);
-        fwL.position.set(-3.3, fH / 2, halfD);
-        bGroup.add(fwL);
-        this.addBoxCollider(new THREE.Vector3(px - 3.3, fH / 2, pz + halfD), new THREE.Vector3(3.4, fH, 0.4), true, fH);
+        this.enterableRoomSpawns.push(
+            { x: px + 1.5, y: 0.36, z: pz + 0.4 },
+            { x: px + 1.2, y: 4.15, z: pz - 0.6 },
+            { x: px - 0.8, y: 7.95, z: pz + 0.8 },
+            { x: px + 1.2, y: 11.75, z: pz - 0.6 }
+        );
 
-        const fwR = new THREE.Mesh(new THREE.BoxGeometry(3.4, fH, 0.4), mats.brick);
-        fwR.position.set(3.3, fH / 2, halfD);
-        bGroup.add(fwR);
-        this.addBoxCollider(new THREE.Vector3(px + 3.3, fH / 2, pz + halfD), new THREE.Vector3(3.4, fH, 0.4), true, fH);
+        // Floor 1 Walls — Wide 3.2m Open Front (+Z) & Back (-Z) Doorways!
+        for (const zSign of [1, -1]) {
+            const cz = zSign * halfD;
+            const fwL = new THREE.Mesh(new THREE.BoxGeometry(3.4, fH, 0.4), mats.brick);
+            fwL.position.set(-3.3, fH / 2, cz);
+            bGroup.add(fwL);
+            this.addBoxCollider(new THREE.Vector3(px - 3.3, fH / 2, pz + cz), new THREE.Vector3(3.4, fH, 0.4), true, fH);
 
-        const bw = new THREE.Mesh(new THREE.BoxGeometry(w, fH, 0.4), mats.brick);
-        bw.position.set(0, fH / 2, -halfD);
-        bGroup.add(bw);
-        this.addBoxCollider(new THREE.Vector3(px, fH / 2, pz - halfD), new THREE.Vector3(w, fH, 0.4), true, fH);
+            const fwR = new THREE.Mesh(new THREE.BoxGeometry(3.4, fH, 0.4), mats.brick);
+            fwR.position.set(3.3, fH / 2, cz);
+            bGroup.add(fwR);
+            this.addBoxCollider(new THREE.Vector3(px + 3.3, fH / 2, pz + cz), new THREE.Vector3(3.4, fH, 0.4), true, fH);
+
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.4, fH - 2.75, 0.44), mats.trim);
+            lintel.position.set(0, 2.75 + (fH - 2.75) / 2, cz);
+            bGroup.add(lintel);
+        }
 
         const lw = new THREE.Mesh(new THREE.BoxGeometry(0.4, fH, d), mats.brick);
         lw.position.set(-halfW, fH / 2, 0);
@@ -776,22 +813,11 @@ class WarLandMap {
         this.addBoxCollider(new THREE.Vector3(px + halfW, fH / 2, pz), new THREE.Vector3(0.4, fH, d), true, fH);
 
         // STAIRS 1: GROUND TO FLOOR 2 (Left wall, front to back)
-        const numSteps = 10;
         const stepW = 1.8;
         const stepRun = 4.8;
-        const stepD = stepRun / numSteps;
-        const stepH = fH / numSteps;
         const s1X = -halfW + 0.5 + stepW / 2;
         const s1Z = -halfD + 1.0;
-
-        for (let i = 0; i < numSteps; i++) {
-            const sy = (i + 0.5) * stepH;
-            const sz = s1Z + (i + 0.5) * stepD;
-            const step = new THREE.Mesh(new THREE.BoxGeometry(stepW, stepH, stepD + 0.04), mats.trim);
-            step.position.set(s1X, sy, sz);
-            bGroup.add(step);
-            this.addBoxCollider(new THREE.Vector3(px + s1X, sy, pz + sz), new THREE.Vector3(stepW, stepH, stepD), false, (i + 1) * stepH, true);
-        }
+        this.addStairFlightVisual(bGroup, s1X, s1Z, 1, 0, fH, stepW, stepRun, mats.trim);
 
         this.addWalkableRamp(
             px + s1X - stepW / 2 - 0.2,
@@ -839,18 +865,30 @@ class WarLandMap {
         bGroup.add(f2rw);
         this.addBoxCollider(new THREE.Vector3(px + halfW, fH + fH / 2, pz), new THREE.Vector3(0.4, fH, d), true, fH * 2);
 
+        // Floor 2 Front Wall with safe waist-high shooting window (prevents falling off Floor 2)
+        const f2fwL = new THREE.Mesh(new THREE.BoxGeometry(3.2, fH, 0.4), mats.stucco);
+        f2fwL.position.set(-3.4, fH + fH / 2, halfD);
+        bGroup.add(f2fwL);
+        this.addBoxCollider(new THREE.Vector3(px - 3.4, fH + fH / 2, pz + halfD), new THREE.Vector3(3.2, fH, 0.4), true, fH * 2);
+
+        const f2fwR = new THREE.Mesh(new THREE.BoxGeometry(3.2, fH, 0.4), mats.stucco);
+        f2fwR.position.set(3.4, fH + fH / 2, halfD);
+        bGroup.add(f2fwR);
+        this.addBoxCollider(new THREE.Vector3(px + 3.4, fH + fH / 2, pz + halfD), new THREE.Vector3(3.2, fH, 0.4), true, fH * 2);
+
+        const f2Sill = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.1, 0.4), mats.trim);
+        f2Sill.position.set(0, fH + 0.55, halfD);
+        bGroup.add(f2Sill);
+        this.addBoxCollider(new THREE.Vector3(px, fH + 0.55, pz + halfD), new THREE.Vector3(3.8, 1.1, 0.4), true, fH + 1.1);
+
+        const f2Header = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 0.4), mats.stucco);
+        f2Header.position.set(0, fH + fH - 0.45, halfD);
+        bGroup.add(f2Header);
+
         // STAIRS 2: FLOOR 2 TO FLOOR 3 (Right wall, back to front)
         const s2X = halfW - 0.5 - stepW / 2;
         const s2Z = halfD - 1.0;
-
-        for (let i = 0; i < numSteps; i++) {
-            const sy = fH + (i + 0.5) * stepH;
-            const sz = s2Z - (i + 0.5) * stepD;
-            const step = new THREE.Mesh(new THREE.BoxGeometry(stepW, stepH, stepD + 0.04), mats.trim);
-            step.position.set(s2X, sy, sz);
-            bGroup.add(step);
-            this.addBoxCollider(new THREE.Vector3(px + s2X, sy, pz + sz), new THREE.Vector3(stepW, stepH, stepD), false, fH + (i + 1) * stepH, true);
-        }
+        this.addStairFlightVisual(bGroup, s2X, s2Z, -1, fH, fH, stepW, stepRun, mats.trim);
 
         this.addWalkableRamp(
             px + s2X - stepW / 2 - 0.2,
@@ -897,15 +935,28 @@ class WarLandMap {
         bGroup.add(f3rw);
         this.addBoxCollider(new THREE.Vector3(px + halfW, fH * 2 + fH / 2, pz), new THREE.Vector3(0.4, fH, d), true, totalH);
 
+        // Floor 3 Front Wall with panoramic tactical window sill
+        const f3fwL = new THREE.Mesh(new THREE.BoxGeometry(3.2, fH, 0.4), mats.stucco);
+        f3fwL.position.set(-3.4, fH * 2 + fH / 2, halfD);
+        bGroup.add(f3fwL);
+        this.addBoxCollider(new THREE.Vector3(px - 3.4, fH * 2 + fH / 2, pz + halfD), new THREE.Vector3(3.2, fH, 0.4), true, totalH);
+
+        const f3fwR = new THREE.Mesh(new THREE.BoxGeometry(3.2, fH, 0.4), mats.stucco);
+        f3fwR.position.set(3.4, fH * 2 + fH / 2, halfD);
+        bGroup.add(f3fwR);
+        this.addBoxCollider(new THREE.Vector3(px + 3.4, fH * 2 + fH / 2, pz + halfD), new THREE.Vector3(3.2, fH, 0.4), true, totalH);
+
+        const f3Sill = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.1, 0.4), mats.trim);
+        f3Sill.position.set(0, fH * 2 + 0.55, halfD);
+        bGroup.add(f3Sill);
+        this.addBoxCollider(new THREE.Vector3(px, fH * 2 + 0.55, pz + halfD), new THREE.Vector3(3.8, 1.1, 0.4), true, fH * 2 + 1.1);
+
+        const f3Header = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 0.4), mats.stucco);
+        f3Header.position.set(0, fH * 2 + fH - 0.45, halfD);
+        bGroup.add(f3Header);
+
         // STAIRS 3: FLOOR 3 TO ROOFTOP OBSERVATION DECK (Left wall, front to back)
-        for (let i = 0; i < numSteps; i++) {
-            const sy = fH * 2 + (i + 0.5) * stepH;
-            const sz = s1Z + (i + 0.5) * stepD;
-            const step = new THREE.Mesh(new THREE.BoxGeometry(stepW, stepH, stepD + 0.04), mats.trim);
-            step.position.set(s1X, sy, sz);
-            bGroup.add(step);
-            this.addBoxCollider(new THREE.Vector3(px + s1X, sy, pz + sz), new THREE.Vector3(stepW, stepH, stepD), false, fH * 2 + (i + 1) * stepH, true);
-        }
+        this.addStairFlightVisual(bGroup, s1X, s1Z, 1, fH * 2, fH, stepW, stepRun, mats.trim);
 
         this.addWalkableRamp(
             px + s1X - stepW / 2 - 0.2,
@@ -966,6 +1017,235 @@ class WarLandMap {
         this.scene.add(bGroup);
     }
 
+    // ── 2b. ENTERABLE 4-STORY TACTICAL TOWER (4 FULL FLOORS + WALKABLE ROOFTOP CHAD) ──
+    buildEnterableFourStoryTower(px, pz, mats) {
+        const bGroup = new THREE.Group();
+        bGroup.position.set(px, 0, pz);
+
+        const w = 14, d = 12, fH = 3.8;
+        const floors = 4;
+        const totalH = fH * floors; // 15.2m Rooftop Chad!
+        const halfW = w / 2, halfD = d / 2;
+
+        // Distinct vibrant exterior trim material so 4-story towers stand out tactically
+        if (!this._towerAccentMat) {
+            this._towerAccentMat = new THREE.MeshStandardMaterial({ color: 0x1D4ED8, roughness: 0.45, metalness: 0.25 });
+            this._towerGoldTrim  = new THREE.MeshStandardMaterial({ color: 0xF59E0B, roughness: 0.35, metalness: 0.55 });
+            this._towerStairMat  = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.30 });
+            this._towerBeaconMat = new THREE.MeshBasicMaterial({ color: 0x38BDF8 });
+        }
+
+        // Ground Floor Base Slab (top surface flush at Y = 0.22)
+        const baseFloor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mats.concrete);
+        baseFloor.position.set(0, 0.1, 0);
+        bGroup.add(baseFloor);
+        this.walkableSurfaces.push({
+            y: 0.22,
+            minX: px - halfW - 0.3, maxX: px + halfW + 0.3,
+            minZ: pz - halfD - 0.3, maxZ: pz + halfD + 0.3
+        });
+
+        this.enterableRoomSpawns.push(
+            { x: px + 2.0, y: 0.38, z: pz },
+            { x: px - 1.2, y: 4.15, z: pz + 1.0 },
+            { x: px + 1.6, y: 7.95, z: pz - 0.8 },
+            { x: px + 0.5, y: 11.75, z: pz + 0.8 },
+            { x: px + 1.5, y: 15.55, z: pz - 1.2 }
+        );
+
+        const numSteps = 11;
+        const stepW = 2.2;
+        const stepRun = 5.6;
+        const stepD = stepRun / numSteps;
+        const stepH = fH / numSteps;
+        const stairStripW = 2.9;
+
+        const addWallWithWindow = (cx, cy, cz, len, isZAxis, wallMat) => {
+            const winW = 4.0;
+            const sideLen = (len - winW) / 2;
+            const thick = 0.4;
+            if (!isZAxis) {
+                // Wall along X axis
+                const segL = new THREE.Mesh(new THREE.BoxGeometry(sideLen, fH, thick), wallMat);
+                segL.position.set(cx - (winW / 2 + sideLen / 2), cy + fH / 2, cz);
+                bGroup.add(segL);
+                this.addBoxCollider(new THREE.Vector3(px + segL.position.x, segL.position.y, pz + cz), new THREE.Vector3(sideLen, fH, thick), true, cy + fH);
+
+                const segR = new THREE.Mesh(new THREE.BoxGeometry(sideLen, fH, thick), wallMat);
+                segR.position.set(cx + (winW / 2 + sideLen / 2), cy + fH / 2, cz);
+                bGroup.add(segR);
+                this.addBoxCollider(new THREE.Vector3(px + segR.position.x, segR.position.y, pz + cz), new THREE.Vector3(sideLen, fH, thick), true, cy + fH);
+
+                // Waist-high protective shooting sill (1.1m)
+                const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.1, 1.1, thick), this._towerAccentMat);
+                sill.position.set(cx, cy + 0.55, cz);
+                bGroup.add(sill);
+                this.addBoxCollider(new THREE.Vector3(px + cx, cy + 0.55, pz + cz), new THREE.Vector3(winW + 0.1, 1.1, thick), true, cy + 1.1);
+
+                // Overhead lintel
+                const lintel = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.1, 0.85, thick), wallMat);
+                lintel.position.set(cx, cy + fH - 0.425, cz);
+                bGroup.add(lintel);
+            } else {
+                // Wall along Z axis
+                const segL = new THREE.Mesh(new THREE.BoxGeometry(thick, fH, sideLen), wallMat);
+                segL.position.set(cx, cy + fH / 2, cz - (winW / 2 + sideLen / 2));
+                bGroup.add(segL);
+                this.addBoxCollider(new THREE.Vector3(px + cx, segL.position.y, pz + segL.position.z), new THREE.Vector3(thick, fH, sideLen), true, cy + fH);
+
+                const segR = new THREE.Mesh(new THREE.BoxGeometry(thick, fH, sideLen), wallMat);
+                segR.position.set(cx, cy + fH / 2, cz + (winW / 2 + sideLen / 2));
+                bGroup.add(segR);
+                this.addBoxCollider(new THREE.Vector3(px + cx, segR.position.y, pz + segR.position.z), new THREE.Vector3(thick, fH, sideLen), true, cy + fH);
+
+                const sill = new THREE.Mesh(new THREE.BoxGeometry(thick, 1.1, winW + 0.1), this._towerAccentMat);
+                sill.position.set(cx, cy + 0.55, cz);
+                bGroup.add(sill);
+                this.addBoxCollider(new THREE.Vector3(px + cx, cy + 0.55, pz + cz), new THREE.Vector3(thick, 1.1, winW + 0.1), true, cy + 1.1);
+
+                const lintel = new THREE.Mesh(new THREE.BoxGeometry(thick, 0.85, winW + 0.1), wallMat);
+                lintel.position.set(cx, cy + fH - 0.425, cz);
+                bGroup.add(lintel);
+            }
+        };
+
+        // Build all 4 floors + alternating staircases leading up to Rooftop Chad (Y = 15.2m)
+        for (let fl = 0; fl < floors; fl++) {
+            const baseY = fl * fH;
+            const topY = (fl + 1) * fH;
+            const wallMat = (fl === 0) ? mats.brick : mats.stucco;
+
+            // Exterior decorative gold floor band
+            const bandF = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.22, 0.16), this._towerGoldTrim);
+            bandF.position.set(0, topY, halfD + 0.18);
+            bGroup.add(bandF);
+            const bandB = bandF.clone();
+            bandB.position.z = -halfD - 0.18;
+            bGroup.add(bandB);
+
+            if (fl === 0) {
+                // Ground floor: Wide 3.6m open front (+Z) and back (-Z) double tactical doorways!
+                const sideW = (w - 3.6) / 2;
+                for (const zSign of [1, -1]) {
+                    const cz = zSign * halfD;
+                    const wl = new THREE.Mesh(new THREE.BoxGeometry(sideW, fH, 0.4), wallMat);
+                    wl.position.set(-(1.8 + sideW / 2), baseY + fH / 2, cz);
+                    bGroup.add(wl);
+                    this.addBoxCollider(new THREE.Vector3(px + wl.position.x, wl.position.y, pz + cz), new THREE.Vector3(sideW, fH, 0.4), true, topY);
+
+                    const wr = new THREE.Mesh(new THREE.BoxGeometry(sideW, fH, 0.4), wallMat);
+                    wr.position.set(1.8 + sideW / 2, baseY + fH / 2, cz);
+                    bGroup.add(wr);
+                    this.addBoxCollider(new THREE.Vector3(px + wr.position.x, wr.position.y, pz + cz), new THREE.Vector3(sideW, fH, 0.4), true, topY);
+
+                    const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, fH - 2.75, 0.45), this._towerAccentMat);
+                    lintel.position.set(0, 2.75 + (fH - 2.75) / 2, cz);
+                    bGroup.add(lintel);
+                }
+                addWallWithWindow(-halfW, baseY, 0, d, true, wallMat);
+                addWallWithWindow( halfW, baseY, 0, d, true, wallMat);
+            } else {
+                // Floors 2, 3, 4: All 4 perimeter walls with tactical sniper windows
+                addWallWithWindow(0, baseY,  halfD, w, false, wallMat);
+                addWallWithWindow(0, baseY, -halfD, w, false, wallMat);
+                addWallWithWindow(-halfW, baseY, 0, d, true, wallMat);
+                addWallWithWindow( halfW, baseY, 0, d, true, wallMat);
+            }
+
+            // Alternating Interior Staircase (Even floors: left side climbing +Z; Odd floors: right side climbing -Z)
+            const climbLeft = (fl % 2 === 0);
+            const stairX = climbLeft ? (-halfW + 0.45 + stepW / 2) : (halfW - 0.45 - stepW / 2);
+            const stairStartZ = climbLeft ? (-halfD + 1.4) : (halfD - 1.4);
+            const dirZ = climbLeft ? 1 : -1;
+            this.addStairFlightVisual(bGroup, stairX, stairStartZ, dirZ, baseY, fH, stepW, stepRun, this._towerStairMat);
+
+            // Smooth walkable ramp spanning entire flight with generous landing overlap (+0.35m)
+            const rMinZ = climbLeft ? (pz + stairStartZ - 0.25) : (pz + stairStartZ - stepRun - 0.35);
+            const rMaxZ = climbLeft ? (pz + stairStartZ + stepRun + 0.35) : (pz + stairStartZ + 0.25);
+            this.addWalkableRamp(
+                px + stairX - stepW / 2 - 0.25,
+                px + stairX + stepW / 2 + 0.25,
+                rMinZ, rMaxZ,
+                Math.max(0.1, baseY), topY, dirZ, 'z'
+            );
+
+            // Upper Floor Slab (at Y = topY) leaving clean stairwell opening for this flight!
+            const mainSlabW = w - stairStripW;
+            const mainSlabCenterX = climbLeft ? (stairStripW / 2) : (-stairStripW / 2);
+            const mainSlab = new THREE.Mesh(new THREE.BoxGeometry(mainSlabW, 0.28, d), mats.concrete);
+            mainSlab.position.set(mainSlabCenterX, topY, 0);
+            bGroup.add(mainSlab);
+
+            this.walkableSurfaces.push({
+                y: topY,
+                minX: px + mainSlabCenterX - mainSlabW / 2 - 0.15,
+                maxX: px + mainSlabCenterX + mainSlabW / 2 + 0.15,
+                minZ: pz - halfD,
+                maxZ: pz + halfD
+            });
+
+            // Landing deck directly at top of stairs so player steps effortlessly onto next floor / rooftop
+            const landingDepth = d - stepRun - 1.4;
+            const landingX = climbLeft ? (-halfW + stairStripW / 2) : (halfW - stairStripW / 2);
+            const landingZ = climbLeft ? (halfD - landingDepth / 2) : (-halfD + landingDepth / 2);
+            const landingSlab = new THREE.Mesh(new THREE.BoxGeometry(stairStripW, 0.28, landingDepth), mats.concrete);
+            landingSlab.position.set(landingX, topY, landingZ);
+            bGroup.add(landingSlab);
+
+            this.walkableSurfaces.push({
+                y: topY,
+                minX: px + landingX - stairStripW / 2,
+                maxX: px + landingX + stairStripW / 2,
+                minZ: pz + landingZ - landingDepth / 2 - 0.15,
+                maxZ: pz + landingZ + landingDepth / 2 + 0.15
+            });
+        }
+
+        // ── ROOFTOP CHAD (Y = 15.2m): Protective Parapets, Cover Crates & Radio Beacon ──
+        const pH = 1.05;
+        const pF = new THREE.Mesh(new THREE.BoxGeometry(w, pH, 0.35), this._towerAccentMat);
+        pF.position.set(0, totalH + pH / 2, halfD);
+        bGroup.add(pF);
+        this.addBoxCollider(new THREE.Vector3(px, totalH + pH / 2, pz + halfD), new THREE.Vector3(w, pH, 0.35), true, totalH + pH);
+
+        const pB = new THREE.Mesh(new THREE.BoxGeometry(w, pH, 0.35), this._towerAccentMat);
+        pB.position.set(0, totalH + pH / 2, -halfD);
+        bGroup.add(pB);
+        this.addBoxCollider(new THREE.Vector3(px, totalH + pH / 2, pz - halfD), new THREE.Vector3(w, pH, 0.35), true, totalH + pH);
+
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.35, pH, d), this._towerAccentMat);
+        pL.position.set(-halfW, totalH + pH / 2, 0);
+        bGroup.add(pL);
+        this.addBoxCollider(new THREE.Vector3(px - halfW, totalH + pH / 2, pz), new THREE.Vector3(0.35, pH, d), true, totalH + pH);
+
+        const pR = new THREE.Mesh(new THREE.BoxGeometry(0.35, pH, d), this._towerAccentMat);
+        pR.position.set(halfW, totalH + pH / 2, 0);
+        bGroup.add(pR);
+        this.addBoxCollider(new THREE.Vector3(px + halfW, totalH + pH / 2, pz), new THREE.Vector3(0.35, pH, d), true, totalH + pH);
+
+        // Tactical Sniper Cover Crates on Rooftop Chad
+        const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.95, 1.4), mats.wood);
+        crate1.position.set(0, totalH + 0.475, 1.2);
+        bGroup.add(crate1);
+        this.addBoxCollider(new THREE.Vector3(px, totalH + 0.475, pz + 1.2), new THREE.Vector3(1.8, 0.95, 1.4), true, totalH + 0.95);
+
+        const crate2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 1.5), this._towerStairMat);
+        crate2.position.set(-2.5, totalH + 0.475, -2.5);
+        bGroup.add(crate2);
+        this.addBoxCollider(new THREE.Vector3(px - 2.5, totalH + 0.475, pz - 2.5), new THREE.Vector3(1.5, 0.95, 1.5), true, totalH + 0.95);
+
+        // Rooftop Tactical Radio Antenna & Glowing Cyan Beacon (visible landmark across island)
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 4.2, 8), this._towerStairMat);
+        mast.position.set(-halfW + 1.1, totalH + 2.1, -halfD + 1.1);
+        bGroup.add(mast);
+
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), this._towerBeaconMat);
+        beacon.position.set(-halfW + 1.1, totalH + 4.3, -halfD + 1.1);
+        bGroup.add(beacon);
+
+        this.scene.add(bGroup);
+    }
+
     // ── 3. ENTERABLE MILITARY BARRACKS ───────────────────────────────────────
     buildEnterableBarracks(px, pz, mats) {
         const bGroup = new THREE.Group();
@@ -1019,22 +1299,11 @@ class WarLandMap {
         this.addBoxCollider(new THREE.Vector3(px + halfW, h / 2, pz), new THREE.Vector3(0.35, h, d), true, h);
 
         // Exterior Steel Stairs to Roof (Along right end wall)
-        const bStepNum = 12;
         const bStepW = 1.6;
         const bStepRun = 5.0;
-        const bStepD = bStepRun / bStepNum;
-        const bStepH = h / bStepNum;
         const bStairX = halfW + 0.2 + bStepW / 2;
         const bStairZ = -halfD + 1.2;
-
-        for (let i = 0; i < bStepNum; i++) {
-            const sy = (i + 0.5) * bStepH;
-            const sz = bStairZ + (i + 0.5) * bStepD;
-            const step = new THREE.Mesh(new THREE.BoxGeometry(bStepW, bStepH, bStepD + 0.04), mats.trim);
-            step.position.set(bStairX, sy, sz);
-            bGroup.add(step);
-            this.addBoxCollider(new THREE.Vector3(px + bStairX, sy, pz + sz), new THREE.Vector3(bStepW, bStepH, bStepD), false, (i + 1) * bStepH, true);
-        }
+        this.addStairFlightVisual(bGroup, bStairX, bStairZ, 1, 0, h, bStepW, bStepRun, mats.trim);
 
         this.addWalkableRamp(
             px + bStairX - bStepW / 2 - 0.2,
@@ -1200,7 +1469,7 @@ class WarLandMap {
 
     createAircraftWreckageAndVehicles() {
         // Gleaming McLaren P1 GTR Supercar parked on the East Airbase Runway!
-        if (window.blenderAssetLoader && window.blenderAssetLoader.models['mclaren']) {
+        if (window.blenderAssetLoader && typeof window.blenderAssetLoader.createMcLarenInstance === 'function') {
             const mclaren = window.blenderAssetLoader.createMcLarenInstance(255, 0.08, 125, Math.PI / 14);
             if (mclaren) {
                 this.scene.add(mclaren);
@@ -1255,8 +1524,9 @@ class WarLandMap {
         };
 
         // 1. Detailed Oak Trees across parklands, hillsides & forest belts (strict road & building clearance!)
+        const targetOaks = this.isMobileWebView ? 30 : 72;
         let oaksPlaced = 0;
-        for (let attempt = 0; attempt < 260 && oaksPlaced < 72; attempt++) {
+        for (let attempt = 0; attempt < 220 && oaksPlaced < targetOaks; attempt++) {
             const angle = nextRand() * Math.PI * 2;
             const dist = 55 + nextRand() * 405;
             const px = Math.cos(angle) * dist;
@@ -1275,9 +1545,10 @@ class WarLandMap {
             }
         }
 
-        // 2. Coastal Tropical Palm Ring (46 palms lining golden sandy beaches, skipping Eastern Bridge)
-        for (let i = 0; i < 46; i++) {
-            const angle = (i / 46) * Math.PI * 2;
+        // 2. Coastal Tropical Palm Ring (lining golden sandy beaches, skipping Eastern Bridge)
+        const targetPalms = this.isMobileWebView ? 22 : 46;
+        for (let i = 0; i < targetPalms; i++) {
+            const angle = (i / targetPalms) * Math.PI * 2;
             const dist = 468 + (i % 4) * 7;
             const px = Math.cos(angle) * dist;
             const pz = Math.sin(angle) * dist;
@@ -1299,7 +1570,8 @@ class WarLandMap {
             { x: 14,  z: 70 },   { x: -14, z: 70 },   { x: 14,  z: -135 },
             { x: -14, z: -135 }, { x: 14,  z: 175 },  { x: -14, z: 175 }
         ];
-        resPalms.forEach(p => {
+        const activeResPalms = this.isMobileWebView ? resPalms.filter((_, i) => i % 2 === 0) : resPalms;
+        activeResPalms.forEach(p => {
             if (!this.isClearForProp(p.x, p.z, 1.8)) return;
             const palm = window.blenderAssetLoader.createTreeInstance(p.x, p.z, 'palm', 1.12);
             if (palm) {
@@ -1308,23 +1580,25 @@ class WarLandMap {
             }
         });
 
-        // 4. Natural Rock Boulders Across Open Fields (tactical hard cover with exact colliders)
+        // 4. Smooth Sculpted Natural Rock Boulders Across Open Fields (360-degree solid cylinder colliders — ZERO clipping!)
+        const targetRocks = this.isMobileWebView ? 16 : 36;
         let rocksPlaced = 0;
-        for (let attempt = 0; attempt < 150 && rocksPlaced < 34; attempt++) {
+        for (let attempt = 0; attempt < 120 && rocksPlaced < targetRocks; attempt++) {
             const angle = nextRand() * Math.PI * 2;
-            const dist = 60 + nextRand() * 395;
+            const dist = 55 + nextRand() * 395;
             const px = Math.cos(angle) * dist;
             const pz = Math.sin(angle) * dist;
 
-            if (!this.isClearForProp(px, pz, 4.5)) continue;
+            if (!this.isClearForProp(px, pz, 4.8)) continue;
 
-            const scale = 0.95 + nextRand() * 0.65;
+            const scale = 0.95 + nextRand() * 0.68;
             const rock = window.blenderAssetLoader.createRockInstance(px, pz, scale);
             if (rock) {
                 this.scene.add(rock);
-                const sz = rock.userData.bboxSize || new THREE.Vector3(2.6 * scale, 1.8 * scale, 2.6 * scale);
-                this.addBoxCollider(new THREE.Vector3(px, sz.y / 2, pz), new THREE.Vector3(sz.x * 0.8, sz.y, sz.z * 0.8), true, sz.y);
-                this.registerFootprint(px, pz, sz.x / 2 + 1.5, sz.z / 2 + 1.5);
+                const colRad = (rock.userData.colliderRadius || (1.6 * scale)) + 0.12;
+                const colH = (rock.userData.colliderHeight || (1.7 * scale)) + 0.6;
+                this.addCylinderCollider(px, pz, colRad, -0.5, colH);
+                this.registerFootprint(px, pz, colRad + 1.5, colRad + 1.5);
                 rocksPlaced++;
             }
         }
@@ -1390,7 +1664,7 @@ class WarLandMap {
             flatShading: true
         });
 
-        const count = 32;
+        const count = this.isMobileWebView ? 16 : 32;
         for (let i = 0; i < count; i++) {
             const angle = (i / count) * Math.PI * 2;
             const dist = 740 + (i % 4) * 65;
@@ -1400,7 +1674,7 @@ class WarLandMap {
             const height = 180 + (i % 5) * 36 + (i % 2) * 28;
             const baseRadius = 150 + (i % 3) * 40;
 
-            const mGeom = new THREE.ConeGeometry(baseRadius, height, 12, 2, false);
+            const mGeom = new THREE.ConeGeometry(baseRadius, height, this.isMobileWebView ? 7 : 12, 2, false);
             const posAttr = mGeom.attributes.position;
             for (let v = 0; v < posAttr.count; v++) {
                 const py = posAttr.getY(v);
@@ -1503,18 +1777,18 @@ class WarLandMap {
         let groundY = 0.0;
         let ceilingY = 999.0;
 
-        // 1. Walkable Flat Surfaces (Ground, Floor 1, Floor 2, Floor 3, Rooftops, Bridges, Watchtowers)
+        // 1. Walkable Flat Surfaces (Ground, Floor 1, Floor 2, Floor 3, Floor 4, Rooftops, Bridges, Watchtowers)
         for (let i = 0; i < this.walkableSurfaces.length; i++) {
             const surf = this.walkableSurfaces[i];
             if (finalPos.x >= surf.minX && finalPos.x <= surf.maxX &&
                 finalPos.z >= surf.minZ && finalPos.z <= surf.maxZ) {
-                if (currentPos.y >= surf.y - 0.75 && currentPos.y <= surf.y + 4.2) {
+                if (currentPos.y >= surf.y - 0.85 && currentPos.y <= surf.y + 3.4) {
                     groundY = Math.max(groundY, surf.y);
                 }
             }
         }
 
-        // 2. Walkable Stair Ramps (Continuous smooth incline for effortless stair climbing)
+        // 2. Walkable Stair Ramps (Continuous smooth incline for effortless 3/4-story stair climbing)
         for (let i = 0; i < this.walkableRamps.length; i++) {
             const ramp = this.walkableRamps[i];
             if (finalPos.x >= ramp.minX && finalPos.x <= ramp.maxX &&
@@ -1529,7 +1803,7 @@ class WarLandMap {
                 }
                 t = Math.max(0, Math.min(1, t));
                 const rampY = (ramp.dir > 0) ? (ramp.yStart + t * (ramp.yEnd - ramp.yStart)) : (ramp.yEnd - t * (ramp.yEnd - ramp.yStart));
-                if (currentPos.y >= rampY - 0.85 && currentPos.y <= rampY + 3.0) {
+                if (currentPos.y >= rampY - 0.95 && currentPos.y <= rampY + 2.6) {
                     groundY = Math.max(groundY, rampY);
                 }
             }
@@ -1587,6 +1861,34 @@ class WarLandMap {
                 } else {
                     finalPos.x = currentPos.x;
                     finalPos.z = currentPos.z;
+                }
+            }
+        }
+
+        // 4. Solid 360-Degree Smooth Rock / Boulder Cylinder Colliders (IMPOSSIBLE to walk inside rocks!)
+        for (let i = 0; i < this.cylinderColliders.length; i++) {
+            const cyl = this.cylinderColliders[i];
+            if (currentPos.y >= cyl.maxY) continue;
+            if (currentPos.y + height <= cyl.minY) continue;
+
+            const dx = finalPos.x - cyl.x;
+            const dz = finalPos.z - cyl.z;
+            const minDist = cyl.radius + radius;
+            const distSq = dx * dx + dz * dz;
+
+            if (distSq < minDist * minDist) {
+                const dist = Math.sqrt(distSq);
+                if (dist > 0.001) {
+                    const push = (minDist - dist) + 0.01;
+                    finalPos.x += (dx / dist) * push;
+                    finalPos.z += (dz / dist) * push;
+                } else {
+                    // Fallback push along previous direction out of rock center
+                    const pdx = currentPos.x - cyl.x;
+                    const pdz = currentPos.z - cyl.z;
+                    const pdist = Math.hypot(pdx, pdz) || 1;
+                    finalPos.x = cyl.x + (pdx / pdist) * (minDist + 0.02);
+                    finalPos.z = cyl.z + (pdz / pdist) * (minDist + 0.02);
                 }
             }
         }

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +94,7 @@ import com.example.data.local.GameMatchResult
 import com.example.domain.games.CarromBotAi
 import com.example.domain.games.CarromEngine
 import com.example.domain.games.CarromGameState
+import com.example.domain.games.CarromMode
 import com.example.domain.games.CarromPhase
 import com.example.domain.games.CarromPiece
 import com.example.domain.games.CarromPieceType
@@ -113,7 +116,7 @@ import kotlin.math.sqrt
 @Composable
 fun CarromBoardScreen(
     initialVsBot: Boolean = true,
-    initialBotAccuracy: Int = 80,
+    initialBotAccuracy: Int = 90,
     onRecordMatch: (outcome: GameMatchResult, score: Int, vsBot: Boolean, botAccuracy: Int) -> Unit = { _, _, _, _ -> },
     onExit: () -> Unit = {}
 ) {
@@ -124,11 +127,18 @@ fun CarromBoardScreen(
 
     var playVsBot by remember { mutableStateOf(initialVsBot) }
     var botAccuracy by remember { mutableIntStateOf(initialBotAccuracy) }
+    var selectedMode by remember { mutableStateOf(CarromMode.FREESTYLE) }
     var showRules by remember { mutableStateOf(false) }
     var matchSessionId by remember { mutableIntStateOf(0) }
 
     var gameState by remember {
-        mutableStateOf(CarromEngine.newGame(isVsBot = initialVsBot, botAccuracy = initialBotAccuracy))
+        mutableStateOf(
+            CarromEngine.newGame(
+                isVsBot = initialVsBot,
+                botAccuracy = initialBotAccuracy,
+                mode = CarromMode.FREESTYLE
+            )
+        )
     }
     val latestGameState by rememberUpdatedState(gameState)
     val latestPlayVsBot by rememberUpdatedState(playVsBot)
@@ -144,9 +154,14 @@ fun CarromBoardScreen(
     val toastOffsetY = remember { Animatable(0f) }
 
     // Reset game helper
-    fun resetGame() {
+    fun resetGame(newMode: CarromMode = selectedMode) {
+        selectedMode = newMode
         matchSessionId++
-        gameState = CarromEngine.newGame(isVsBot = playVsBot, botAccuracy = botAccuracy)
+        gameState = CarromEngine.newGame(
+            isVsBot = playVsBot,
+            botAccuracy = botAccuracy,
+            mode = newMode
+        )
         dragStartOffset = null
         currentDragOffset = null
         lastRecordedMatchForShot = -1
@@ -247,8 +262,8 @@ fun CarromBoardScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 3.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         // Universal Bot & Game Mode Bar
         UniversalBotControlBar(
@@ -266,6 +281,45 @@ fun CarromBoardScreen(
             onRestart = { resetGame() }
         )
 
+        // Carrom Mode Selector (Freestyle / Classic / Disc Pool)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CarromMode.entries.forEach { mode ->
+                val isSelected = selectedMode == mode
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        if (!isSelected) {
+                            GameSoundEngine.play(GameSoundEffect.TAP)
+                            resetGame(mode)
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = when (mode) {
+                                CarromMode.FREESTYLE -> "⚡ Freestyle"
+                                CarromMode.CLASSIC -> "👑 Classic"
+                                CarromMode.DISC_POOL -> "🎯 Disc Pool"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFD97706),
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("carrom_mode_${mode.name.lowercase()}")
+                )
+            }
+        }
+
         // Status & Score Header Card
         CarromScoreHeader(
             state = gameState,
@@ -274,13 +328,13 @@ fun CarromBoardScreen(
             financeColors = financeColors
         )
 
-        // Interactive 3D Carrom Board
+        // Interactive 3D Carrom Board (Maximized edge-to-edge)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.0f)
-                .clip(RoundedCornerShape(24.dp))
-                .shadow(16.dp, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .shadow(14.dp, RoundedCornerShape(16.dp))
                 .background(Color(0xFF1E1107)),
             contentAlignment = Alignment.Center
         ) {
@@ -350,9 +404,9 @@ fun CarromBoardScreen(
                                     val dx = (start.x - curr.x)
                                     val dy = (start.y - curr.y)
                                     val dist = sqrt(dx * dx + dy * dy)
-                                    if (dist > 25f) {
-                                        // Balanced strike impulse for realistic carrom rebound control
-                                        val impulseScale = 0.0046f
+                                    if (dist > 20f) {
+                                        // Smooth controlled strike impulse (great precision, no wild bounce)
+                                        val impulseScale = 0.0024f
                                         val impulseX = (dx * impulseScale).coerceIn(-CarromEngine.MAX_IMPULSE, CarromEngine.MAX_IMPULSE)
                                         val impulseY = (dy * impulseScale).coerceIn(-CarromEngine.MAX_IMPULSE, CarromEngine.MAX_IMPULSE)
 
@@ -402,7 +456,8 @@ fun CarromBoardScreen(
 
                         if (pullDist > 15f && !isSlidingAlongBaseline) {
                             val aimAngle = atan2(pullDy, pullDx)
-                            val aimLength = (pullDist * 2.5f).coerceIn(40f, boardSize * 0.75f)
+                            // Shorter pro aim line so bank/long cuts require genuine skill
+                            val aimLength = (pullDist * 1.45f).coerceIn(32f, boardSize * 0.42f)
                             val aimTarget = Offset(
                                 strikerCanvasPos.x + aimLength * cos(aimAngle),
                                 strikerCanvasPos.y + aimLength * sin(aimAngle)
@@ -439,6 +494,37 @@ fun CarromBoardScreen(
                 }
             }
 
+            // Live Shot Power Gauge while aiming
+            if (gameState.phase == CarromPhase.AIMING && dragStartOffset != null && currentDragOffset != null) {
+                val pullDx = dragStartOffset!!.x - currentDragOffset!!.x
+                val pullDy = dragStartOffset!!.y - currentDragOffset!!.y
+                val pullDist = sqrt(pullDx * pullDx + pullDy * pullDy)
+                if (pullDist > 20f) {
+                    val powerPct = ((pullDist * 0.0024f) / CarromEngine.MAX_IMPULSE * 100f).coerceIn(5f, 100f).toInt()
+                    val powerColor = when {
+                        powerPct < 45 -> Color(0xFF10B981)
+                        powerPct < 80 -> Color(0xFFF59E0B)
+                        else -> Color(0xFFEF4444)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF0F172A).copy(alpha = 0.9f),
+                        border = BorderStroke(1.5.dp, powerColor),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                    ) {
+                        Text(
+                            text = "POWER $powerPct%",
+                            color = powerColor,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
             // Floating Score Toast
             if (scoreToastText != null) {
                 Surface(
@@ -460,86 +546,67 @@ fun CarromBoardScreen(
             }
         }
 
-        // Striker Baseline Slider & Strike Controls (Active when player is aiming)
+        // Compact Striker Baseline Slider & Quick Position Chips
         if (gameState.phase == CarromPhase.AIMING && (!playVsBot || gameState.turn == CarromTurn.PLAYER_1)) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, financeColors.cardBorder),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 3.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Position Striker",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            "Drag slider left/right",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Slider(
-                        value = gameState.strikerBaselineX,
-                        onValueChange = { newX ->
-                            gameState = CarromEngine.setStrikerBaselineX(gameState, newX)
-                        },
-                        valueRange = -CarromEngine.BASELINE_MAX_X..CarromEngine.BASELINE_MAX_X,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF0284C7),
-                            activeTrackColor = Color(0xFF38BDF8),
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("carrom_baseline_slider")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
                             onClick = { gameState = CarromEngine.setStrikerBaselineX(gameState, -CarromEngine.BASELINE_MAX_X) },
-                            modifier = Modifier.weight(1f).testTag("carrom_striker_left_btn")
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp).testTag("carrom_striker_left_btn")
                         ) {
-                            Text("Left", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("L", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                         }
+                        Slider(
+                            value = gameState.strikerBaselineX,
+                            onValueChange = { newX ->
+                                gameState = CarromEngine.setStrikerBaselineX(gameState, newX)
+                            },
+                            valueRange = -CarromEngine.BASELINE_MAX_X..CarromEngine.BASELINE_MAX_X,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFF0284C7),
+                                activeTrackColor = Color(0xFF38BDF8),
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.weight(1f).testTag("carrom_baseline_slider")
+                        )
                         OutlinedButton(
                             onClick = { gameState = CarromEngine.setStrikerBaselineX(gameState, 0f) },
-                            modifier = Modifier.weight(1f).testTag("carrom_striker_center_btn")
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp).testTag("carrom_striker_center_btn")
                         ) {
-                            Text("Center", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("C", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         OutlinedButton(
                             onClick = { gameState = CarromEngine.setStrikerBaselineX(gameState, CarromEngine.BASELINE_MAX_X) },
-                            modifier = Modifier.weight(1f).testTag("carrom_striker_right_btn")
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp).testTag("carrom_striker_right_btn")
                         ) {
-                            Text("Right", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("R", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "Slide or tap anywhere on the baseline to position striker, then pull back on the board to strike!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    Text(
+                        "Slide striker • Pull back on board to strike (Tight Pro Pockets)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -614,14 +681,16 @@ private fun CarromScoreHeader(
     financeColors: com.example.ui.theme.FinanceExtendedColors
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, financeColors.cardBorder),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 3.dp)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -639,8 +708,20 @@ private fun CarromScoreHeader(
                     )
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("Player 1 (White)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Score: ${state.player1Score} (${state.player1PocketedCount} coins)", fontSize = 11.sp, color = Color(0xFF059669))
+                        Text(
+                            text = if (state.mode == CarromMode.FREESTYLE) "Player 1" else "Player 1 (White)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = if (state.mode == CarromMode.FREESTYLE) {
+                                "${state.player1Score}/${CarromEngine.FREESTYLE_WIN_SCORE} pts"
+                            } else {
+                                "Score: ${state.player1Score} (${state.player1PocketedCount}/9)"
+                            },
+                            fontSize = 11.sp,
+                            color = Color(0xFF059669)
+                        )
                     }
                 }
 
@@ -649,14 +730,31 @@ private fun CarromScoreHeader(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    Text("VS", fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    Text(
+                        text = state.mode.title.uppercase(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
 
                 // Player 2 / Bot Badge (Black)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(if (playVsBot) "Smart Bot" else "Player 2 (Black)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Score: ${state.player2Score} (${state.player2PocketedCount} coins)", fontSize = 11.sp, color = Color(0xFF0284C7))
+                        Text(
+                            text = if (playVsBot) "Smart Bot" else if (state.mode == CarromMode.FREESTYLE) "Player 2" else "Player 2 (Black)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = if (state.mode == CarromMode.FREESTYLE) {
+                                "${state.player2Score}/${CarromEngine.FREESTYLE_WIN_SCORE} pts"
+                            } else {
+                                "Score: ${state.player2Score} (${state.player2PocketedCount}/9)"
+                            },
+                            fontSize = 11.sp,
+                            color = Color(0xFF0284C7)
+                        )
                     }
                     Spacer(Modifier.width(8.dp))
                     Box(
@@ -669,36 +767,42 @@ private fun CarromScoreHeader(
                 }
             }
 
-            // Queen Status Banner
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF831843).copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFE11D48))
+            // Queen / Mode Info Banner
+            if (state.mode != CarromMode.DISC_POOL) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF831843).copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE11D48))
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (state.mode == CarromMode.FREESTYLE) "Red Queen (+50 pts):" else "Red Queen (+25 pts):",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = when (state.queenStatus) {
+                            QueenStatus.ON_BOARD -> "On Board"
+                            QueenStatus.POCKETED_PENDING_COVER -> "Pocketed • Pending Cover!"
+                            QueenStatus.COVERED_BY_P1 -> "Covered by Player 1"
+                            QueenStatus.COVERED_BY_P2 -> "Covered by Player 2"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFE11D48)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Red Queen (25 pts):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text(
-                    text = when (state.queenStatus) {
-                        QueenStatus.ON_BOARD -> "On Board"
-                        QueenStatus.POCKETED_PENDING_COVER -> "Pocketed • Pending Cover!"
-                        QueenStatus.COVERED_BY_P1 -> "Covered by Player 1"
-                        QueenStatus.COVERED_BY_P2 -> "Covered by Player 2"
-                    },
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFE11D48)
-                )
             }
 
             // Active Turn Message
@@ -717,7 +821,7 @@ private fun CarromScoreHeader(
 // ---------------- CANVAS DRAWING HELPERS ----------------
 
 private fun DrawScope.draw3DWoodenFrame(boardSize: Float) {
-    val frameWidth = boardSize * 0.065f
+    val frameWidth = boardSize * 0.044f
 
     // Rich Mahogany Wooden Border Frame
     drawRect(

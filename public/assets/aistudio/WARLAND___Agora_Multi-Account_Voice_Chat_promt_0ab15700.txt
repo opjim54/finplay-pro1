@@ -1,0 +1,179 @@
+WARLAND – Agora Real-Time Voice Chat Integration
+
+Implement a complete production-ready real-time voice chat system in my existing Three.js WARLAND Battle Royale game.
+
+Requirements:
+
+1. Integrate Agora RTC Web SDK using "agora-rtc-sdk-ng".
+2. Use Firebase Authentication to identify players.
+3. Use Firebase Cloud Functions to securely generate Agora RTC tokens.
+4. Store Agora App ID in client configuration.
+5. Store Agora App Certificate securely in Firebase Functions secrets. Never expose it in frontend code.
+6. Create a unique voice channel for each match and squad.
+7. Support 4-player squad voice chat.
+8. Add microphone mute/unmute controls.
+9. Add speaker mute/unmute controls.
+10. Add push-to-talk functionality.
+11. Display speaking indicators above player characters.
+12. Display microphone status beside player names.
+13. Automatically join the correct squad voice channel when a match starts.
+14. Automatically leave the voice channel when a match ends.
+15. Handle microphone permissions, connection failures and token expiration.
+16. Ensure players from different matches cannot join each other's voice channels.
+17. Keep voice communication independent from Three.js movement synchronization.
+18. Optimize bandwidth and audio quality for mobile devices.
+
+IMPORTANT:
+
+- Inspect the existing project structure before modifying anything.
+- Reuse the existing Firebase configuration and authentication.
+- Do not create another backend or VPS.
+- Use Firebase Cloud Functions as the secure token-generation backend.
+- Provide setup instructions for Agora credentials and Firebase deployment.
+- Do not expose secrets in browser code.
+- Test the complete voice connection between multiple players.
+
+Do not break existing gameplay, controls, matchmaking or multiplayer features.                                                                                                                                                                                                                                                                                                                                    WARLAND — Agora Multi-Account Voice Chat Manager
+
+Implement a complete, production-ready voice chat system in my existing WARLAND 3D multiplayer game.
+
+Existing Project
+
+- Game: WARLAND
+- Game engine/rendering: Three.js
+- Backend: Firebase
+- Authentication: Firebase Authentication
+- Database: Existing Firebase database
+- Backend functions: Firebase Cloud Functions
+- Voice provider: Agora RTC Web SDK
+
+First inspect my entire existing project and understand its architecture. Do not break or replace existing gameplay systems.
+
+1. Agora Account Configuration
+
+Create a secure multi-account provider manager.
+
+I will supply multiple authorized Agora account configurations:
+
+- Account A: App ID + App Certificate
+- Account B: App ID + App Certificate
+- Account C: App ID + App Certificate
+- Additional accounts can be added later.     here details : Account A: App ID:   956bf70ce6004065afd8e81842acc0e0 + App Certificate: 1af0b58f35914c95adc3c4b3eff7027e
+
+Account B:App ID: c838517175524109a443fa77d32ec39a + App Certificate:  f4204466bc094b72aed4b539d111cc34
+
+Emon structure banabi ze admin panel theke admin aro emon add dite parve agora er app id ar app certificate 
+Ar eigula add dile eigulau tui emon upore deya structure er moto Kore set Kore felbi zokhon use korar hove use hove .
+
+Store App IDs as configuration and App Certificates as secure Firebase secrets. Never expose certificates or generated tokens in frontend code, logs, or public database documents.
+
+Do not hardcode credentials.
+
+2. Automatic Usage Manager
+
+Build a centralized usage management system.
+
+Requirements:
+
+- Track RTC participant-minutes separately for every provider account.
+- Count actual connected participant time, not just match duration.
+- Include all players' voice participation in usage calculations.
+- Maintain a configurable usage threshold, initially 9,990 minutes.
+- Stop assigning NEW voice sessions to an account when it reaches the threshold.
+- Automatically select the next eligible, authorized account.
+- Keep a provider's usage history and monthly usage records.
+- Reset monthly counters only when the relevant monthly quota period resets.
+- Add usage alerts at configurable thresholds.
+- Prevent race conditions when multiple matches request voice sessions simultaneously.
+- Never assign a new session to an account that has insufficient remaining quota.
+- If no eligible account exists, gracefully disable voice chat for new matches and show an understandable message.
+
+Important: Do not assume local estimated usage is Agora's official billing usage. Implement reconciliation and an admin-adjustable safety margin using verified Agora usage data where available.
+
+3. Match Session Consistency
+
+Very important:
+
+- Every match must use exactly one Agora App ID.
+- All players in the same match must join using the same provider account and App ID.
+- Never switch the Agora account in the middle of an active match.
+- Select the next account only for new voice sessions.
+- Existing matches must continue using their original provider until they finish.
+- Handle reconnects using the original match provider when possible.
+
+4. Voice Chat Features
+
+Implement:
+
+- Real-time microphone voice chat.
+- Squad voice channel.
+- Match voice channel.
+- Microphone mute/unmute.
+- Speaker mute/unmute.
+- Push-to-talk option.
+- Voice activity indicator.
+- Player speaking indicator.
+- Automatic leave when player exits the match.
+- Proper cleanup when a player dies, disconnects, or leaves.
+- Mobile browser microphone permission handling.
+- Reconnection and token renewal.
+
+5. Firebase Backend
+
+Implement secure Cloud Functions for:
+
+- Agora RTC token generation.
+- Provider selection.
+- Match-to-provider assignment.
+- Usage tracking.
+- Usage reconciliation.
+- Provider health checks.
+- Admin usage dashboard data.
+
+Verify Firebase Authentication before issuing tokens.
+
+Use Firebase Secret Manager for App Certificates.
+
+6. Admin Dashboard
+
+Add a Voice Provider Manager section showing:
+
+- Provider account name.
+- Active / Standby / Disabled status.
+- Monthly estimated participant-minutes.
+- Configured usage threshold.
+- Remaining estimated quota.
+- Active voice sessions.
+- Current provider assigned to new matches.
+- Last usage reconciliation.
+- Monthly history.
+
+Allow authorized admins to add, disable, and configure providers securely without editing frontend source code.
+
+7. Failure Handling
+
+- If token generation fails, try another eligible provider for a NEW match.
+- Never mix different App IDs inside one match.
+- Do not silently disconnect existing players during provider rotation.
+- Prevent duplicate session assignments.
+- Add proper error handling and logs without exposing secrets.
+
+8. Important Policy and Billing Requirement
+
+Implement account rotation only for Agora accounts and usage arrangements permitted by Agora's terms. Do not assume creating multiple accounts automatically grants permission to pool or multiply free quotas. Keep provider selection configurable so I can use approved providers or paid accounts.
+
+9. Final Deliverables
+
+Before implementation:
+
+1. Inspect the existing game architecture.
+2. Identify existing Firebase configuration.
+3. Identify current multiplayer match lifecycle.
+4. Present the integration plan.
+
+Then implement the complete system, update dependencies, deployable Firebase Functions, database structure, security rules, and setup documentation.
+
+Do not create duplicate systems. Preserve all existing WARLAND gameplay features.
+
+At the end, provide a clear setup guide explaining exactly where I must enter each Agora App ID and which Firebase Secret must contain each App Certificate.
+Warning ⚠️ pp Certificate কখনো Antigravity-র তৈরি করা frontend code-এ বসাবে না। Firebase Secret Manager-এ রাখবে। Token Firebase Cloud Functions দিয়ে generate হবে। 

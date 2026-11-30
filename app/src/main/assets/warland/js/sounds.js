@@ -22,9 +22,11 @@ class SoundEngine {
                 this.ctx.resume();
             }
             window.removeEventListener('pointerdown', unlock);
+            window.removeEventListener('touchstart', unlock);
             window.removeEventListener('keydown', unlock);
         };
         window.addEventListener('pointerdown', unlock);
+        window.addEventListener('touchstart', unlock, { passive: true });
         window.addEventListener('keydown', unlock);
     }
 
@@ -416,6 +418,69 @@ class SoundEngine {
         });
     }
 
+    // Satisfying Crisp Bell 'Ding' for Kill Feed Events
+    playKillFeedDing(isPlayerKill = false) {
+        if (!this.enabled) return;
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                try { this.ctx = new AudioCtx(); } catch (_) { return; }
+            }
+        }
+        if (!this.ctx) return;
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+        }
+
+        // Prevent harsh clipping if multiple kill feed items arrive simultaneously
+        const nowMs = performance.now();
+        if (this._lastKillFeedDingMs && nowMs - this._lastKillFeedDingMs < 110) return;
+        this._lastKillFeedDingMs = nowMs;
+
+        const now = this.ctx.currentTime;
+        const master = this.getGain(isPlayerKill ? 0.62 : 0.42);
+        if (!master) return;
+
+        // Primary crystalline bell fundamental (brighter pitch for player kills)
+        const baseFreq = isPlayerKill ? 1567.98 : 1318.51; // G6 vs E6
+        const partials = [
+            { mult: 1.0,  amp: 0.72, dur: 0.34, type: 'sine' },
+            { mult: 2.0,  amp: 0.26, dur: 0.20, type: 'sine' },
+            { mult: 2.76, amp: 0.12, dur: 0.13, type: 'triangle' } // Metallic bell shimmer
+        ];
+
+        partials.forEach((p) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = p.type;
+            osc.frequency.setValueAtTime(baseFreq * p.mult, now);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, now);
+            env.gain.linearRampToValueAtTime(p.amp, now + 0.006);
+            env.gain.exponentialRampToValueAtTime(0.0008, now + p.dur);
+
+            osc.connect(env);
+            env.connect(master);
+            osc.start(now);
+            osc.stop(now + p.dur + 0.02);
+        });
+
+        // Subtle sparkling upper chime accent on player eliminations
+        if (isPlayerKill) {
+            const hi = this.ctx.createOscillator();
+            hi.type = 'sine';
+            hi.frequency.setValueAtTime(2093.0, now + 0.045); // C7
+            const hiEnv = this.ctx.createGain();
+            hiEnv.gain.setValueAtTime(0.0001, now + 0.045);
+            hiEnv.gain.linearRampToValueAtTime(0.35, now + 0.052);
+            hiEnv.gain.exponentialRampToValueAtTime(0.0008, now + 0.34);
+            hi.connect(hiEnv);
+            hiEnv.connect(master);
+            hi.start(now + 0.045);
+            hi.stop(now + 0.36);
+        }
+    }
+
     playLootPickup() {
         if (!this.ctx || !this.enabled) return;
         const now = this.ctx.currentTime;
@@ -610,6 +675,129 @@ class SoundEngine {
 
         noise.start(now);
         noise.stop(now + 0.45);
+    }
+
+    // Safe Zone Phase Shrinking Alert Horn
+    playZoneShrinkAlert() {
+        if (!this.ctx || !this.enabled) return;
+        const now = this.ctx.currentTime;
+        const gain = this.getGain(0.55);
+        if (!gain) return;
+
+        [220, 329.63].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + idx * 0.14 + 0.36);
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(920, now + idx * 0.14);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.001, now + idx * 0.14);
+            env.gain.linearRampToValueAtTime(0.45, now + idx * 0.14 + 0.05);
+            env.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.42);
+
+            osc.connect(filter);
+            filter.connect(env);
+            env.connect(gain);
+            osc.start(now + idx * 0.14);
+            osc.stop(now + idx * 0.14 + 0.44);
+        });
+    }
+
+    // Subtle Storm Damage Warning Pulse when player is outside the safe zone
+    playStormWarningTick() {
+        if (!this.ctx || !this.enabled) return;
+        const now = this.ctx.currentTime;
+        const gain = this.getGain(0.38);
+        if (!gain) return;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(72, now + 0.16);
+
+        const env = this.ctx.createGain();
+        env.gain.setValueAtTime(0.001, now);
+        env.gain.linearRampToValueAtTime(0.7, now + 0.02);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+        osc.connect(env);
+        env.connect(gain);
+        osc.start(now);
+        osc.stop(now + 0.20);
+    }
+    playDroneDeploy() {
+        if (!this.enabled) return;
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                try { this.ctx = new AudioCtx(); } catch (_) { return; }
+            }
+        }
+        if (!this.ctx) return;
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+        }
+        const master = this.getGain(0.75);
+        if (!master) return;
+        try {
+            const now = this.ctx.currentTime;
+            // Ascending sci-fi rotor spin-up + activation chirp
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+            osc.frequency.exponentialRampToValueAtTime(340, now + 0.42);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.18, now + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+            osc.connect(gain);
+            gain.connect(master);
+            osc.start(now);
+            osc.stop(now + 0.46);
+
+            // High tactical lock-on double chime
+            [880, 1318.5].forEach((freq, idx) => {
+                const t = now + 0.14 + idx * 0.09;
+                const ping = this.ctx.createOscillator();
+                const pg = this.ctx.createGain();
+                ping.type = 'sine';
+                ping.frequency.setValueAtTime(freq, t);
+                pg.gain.setValueAtTime(0.001, t);
+                pg.gain.linearRampToValueAtTime(0.22, t + 0.012);
+                pg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+                ping.connect(pg);
+                pg.connect(master);
+                ping.start(t);
+                ping.stop(t + 0.24);
+            });
+        } catch (e) {}
+    }
+
+    playDroneRadarPing(detectedCount = 0) {
+        if (!this.enabled || !this.ctx) return;
+        const master = this.getGain(0.55);
+        if (!master) return;
+        try {
+            const now = this.ctx.currentTime;
+            const baseFreq = detectedCount > 0 ? 1180 : 760;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.08);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.15, now + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(master);
+            osc.start(now);
+            osc.stop(now + 0.30);
+        } catch (e) {}
     }
 }
 

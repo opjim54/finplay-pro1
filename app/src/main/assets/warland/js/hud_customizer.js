@@ -1,423 +1,486 @@
-// War Land 3D - HUD Customization & Visibility Settings System v3.0
-// Per-player persistence, live real-time opacity preview, quick presets,
-// per-button hide/show & reset, and lockout-safe Settings button protection.
-
+// =========================================================================
+// WARLAND PRO - INTERACTIVE DRAG-ANYWHERE CUSTOM HUD LAYOUT EDITOR (v2)
+// Supports dragging ANY HUD button/control freely to anywhere on screen
+// (touch + mouse), resizing button scale (60%-150%), adjusting opacity,
+// toggling visibility, saving per-player in localStorage, and resetting.
+// =========================================================================
 class HudCustomizer {
     constructor() {
-        // Default settings for every interactive HUD element
-        this.defaultSettings = {
-            btnFire:        { visible: true, opacity: 1.0 },
-            btnJump:        { visible: true, opacity: 1.0 },
-            btnCrouch:      { visible: true, opacity: 1.0 },
-            btnProne:       { visible: true, opacity: 1.0 },
-            btnSprint:      { visible: true, opacity: 1.0 },
-            btnSlide:       { visible: true, opacity: 1.0 },
-            btnScope:       { visible: true, opacity: 1.0 },
-            btnReload:      { visible: true, opacity: 1.0 },
-            btnGrenade:     { visible: true, opacity: 1.0 },
-            btnMedkit:      { visible: true, opacity: 1.0 },
-            btnGlooWall:    { visible: true, opacity: 1.0 },
-            btnEmoteWheel:  { visible: true, opacity: 0.85 },
-            joystickZone:   { visible: true, opacity: 1.0 },
-            weaponStrip:    { visible: true, opacity: 1.0 },
-            minimapWrapper: { visible: true, opacity: 1.0 },
-            btnSettings:    { visible: true, opacity: 1.0 }
-        };
+        this.storageKey = 'warland_hud_layout_v2';
+        this.isEditing = false;
+        this.selectedId = null;
+        this.dragState = null;
 
-        // Passive combat HUD containers that also respect Master HUD Opacity
-        this.passiveHudIds = ['healthArmorContainer', 'ammoBadge', 'killFeed'];
-
-        this.masterOpacity = this.loadMasterOpacity();
-        this.settings = this.load();
-        if (document.readyState === 'loading') {
-            window.addEventListener('DOMContentLoaded', () => this.apply());
-        } else {
-            this.apply();
-        }
-    }
-
-    _getMasterOpacityStorageKey() {
-        return `${this._getStorageKey()}_master_opacity`;
-    }
-
-    loadMasterOpacity() {
-        try {
-            const raw = localStorage.getItem(this._getMasterOpacityStorageKey())
-                || localStorage.getItem('warland_hud_master_opacity');
-            if (raw !== null) {
-                const parsed = Number(raw);
-                if (Number.isFinite(parsed)) {
-                    return Math.max(0.15, Math.min(1.0, parsed));
-                }
-            }
-        } catch (e) {}
-        return 1.0;
-    }
-
-    saveMasterOpacity() {
-        try {
-            const val = String(this.masterOpacity);
-            localStorage.setItem(this._getMasterOpacityStorageKey(), val);
-            localStorage.setItem('warland_hud_master_opacity', val);
-        } catch (e) {}
-    }
-
-    getMasterOpacity() {
-        return this.masterOpacity;
-    }
-
-    setMasterOpacity(opacity) {
-        const clamped = Math.max(0.15, Math.min(1.0, Number(opacity) || 1.0));
-        this.masterOpacity = clamped;
-        this.apply();
-        this.saveMasterOpacity();
-    }
-
-    _getStorageKey() {
-        const ign = (window.playerIgn || localStorage.getItem('warland_player_ign') || 'default')
-            .toString()
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9_-]/g, '_');
-        return `warland_hud_settings_${ign || 'default'}`;
-    }
-
-    // ── LOAD FROM localStorage (per-player with legacy fallback) ───────────────
-    load() {
-        const merged = JSON.parse(JSON.stringify(this.defaultSettings));
-        try {
-            const raw = localStorage.getItem(this._getStorageKey()) || localStorage.getItem('warland_hud_settings');
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                for (const key of Object.keys(merged)) {
-                    if (parsed[key] && typeof parsed[key] === 'object') {
-                        merged[key].visible = parsed[key].visible !== false;
-                        const op = Number(parsed[key].opacity);
-                        if (Number.isFinite(op)) {
-                            merged[key].opacity = Math.max(0.1, Math.min(1.0, op));
-                        }
-                    }
-                }
-            }
-        } catch (e) {}
-
-        // Lockout safeguard: Settings button can NEVER be permanently hidden or invisible
-        merged.btnSettings.visible = true;
-        merged.btnSettings.opacity = Math.max(0.35, merged.btnSettings.opacity);
-        return merged;
-    }
-
-    // ── SAVE TO localStorage ───────────────────────────────────────────────────
-    save() {
-        try {
-            const payload = JSON.stringify(this.settings);
-            localStorage.setItem(this._getStorageKey(), payload);
-            localStorage.setItem('warland_hud_settings', payload);
-        } catch (e) {}
-    }
-
-    // ── APPLY SETTINGS TO DOM ──────────────────────────────────────────────────
-    apply() {
-        const master = Math.max(0.15, Math.min(1.0, this.masterOpacity || 1.0));
-        for (const [id, cfg] of Object.entries(this.settings)) {
-            const el = document.getElementById(id);
-            if (!el) continue;
-
-            // Always keep btnSettings accessible
-            const isProtected = (id === 'btnSettings');
-            const visible = isProtected ? true : cfg.visible !== false;
-            const baseOpacity = isProtected ? Math.max(0.35, cfg.opacity) : Math.max(0.1, Math.min(1.0, cfg.opacity));
-            const effectiveOpacity = isProtected
-                ? Math.max(0.35, baseOpacity * master)
-                : Math.max(0.12, Math.min(1.0, baseOpacity * master));
-
-            el.style.opacity = String(effectiveOpacity);
-            el.style.display = visible ? '' : 'none';
-            el.style.visibility = visible ? '' : 'hidden';
-            el.style.pointerEvents = visible ? '' : 'none';
-        }
-
-        // Apply master opacity to passive combat HUD elements & top-left stats strip
-        for (const passiveId of this.passiveHudIds) {
-            const el = document.getElementById(passiveId);
-            if (el) el.style.opacity = String(master);
-        }
-        const topLeft = document.querySelector('#topBar .top-left-group');
-        if (topLeft) topLeft.style.opacity = String(master);
-    }
-
-    // ── SET VISIBILITY ─────────────────────────────────────────────────────────
-    setVisible(id, visible) {
-        if (id === 'btnSettings') return; // Prevent lockout
-        if (!this.settings[id]) this.settings[id] = { ...(this.defaultSettings[id] || { visible: true, opacity: 1 }) };
-        this.settings[id].visible = !!visible;
-        this.apply();
-        this.save();
-    }
-
-    // ── SET OPACITY ────────────────────────────────────────────────────────────
-    setOpacity(id, opacity) {
-        if (!this.settings[id]) this.settings[id] = { ...(this.defaultSettings[id] || { visible: true, opacity: 1 }) };
-        const minOp = (id === 'btnSettings') ? 0.35 : 0.1;
-        this.settings[id].opacity = Math.max(minOp, Math.min(1.0, opacity));
-        this.apply();
-        this.save();
-    }
-
-    // ── APPLY QUICK PRESETS ────────────────────────────────────────────────────
-    applyPreset(presetName) {
-        if (presetName === 'default') {
-            this.resetAll();
-            return;
-        }
-        const next = JSON.parse(JSON.stringify(this.defaultSettings));
-        if (presetName === 'pro') {
-            // Pro Translucent: 65% opacity across combat HUD for maximum visibility
-            for (const key of Object.keys(next)) {
-                next[key].visible = true;
-                next[key].opacity = (key === 'btnFire' || key === 'joystickZone') ? 0.75 : 0.65;
-            }
-        } else if (presetName === 'minimal') {
-            // Minimal HUD: Hides non-essential buttons, sets crisp 55% opacity
-            for (const key of Object.keys(next)) {
-                next[key].opacity = (key === 'btnFire') ? 0.8 : 0.55;
-            }
-            next.btnEmoteWheel.visible = false;
-            next.btnProne.visible = false;
-        }
-        next.btnSettings.visible = true;
-        next.btnSettings.opacity = Math.max(0.45, next.btnSettings.opacity);
-        this.settings = next;
-        this.apply();
-        this.save();
-        this._refreshModal();
-    }
-
-    // ── RESET SINGLE BUTTON ────────────────────────────────────────────────────
-    resetButton(id) {
-        if (this.defaultSettings[id]) {
-            this.settings[id] = { ...this.defaultSettings[id] };
-            this.apply();
-            this.save();
-        }
-    }
-
-    // ── RESET ALL TO DEFAULTS ──────────────────────────────────────────────────
-    resetAll() {
-        this.masterOpacity = 1.0;
-        this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
-        this.apply();
-        this.save();
-        this.saveMasterOpacity();
-        const masterSlider = document.getElementById('hudMasterOpacitySlider');
-        const masterVal = document.getElementById('hudMasterOpacityVal');
-        if (masterSlider) masterSlider.value = '100';
-        if (masterVal) masterVal.textContent = '100%';
-    }
-
-    // ── OPEN HUD CUSTOMIZER MODAL ──────────────────────────────────────────────
-    openModal() {
-        // Close parent settings modal so live HUD changes are visible behind translucent backdrop
-        document.getElementById('settingsModal')?.classList.add('hidden');
-
-        const existing = document.getElementById('hudCustomizerModal');
-        if (existing) {
-            existing.style.display = 'flex';
-            this._refreshModal();
-            return;
-        }
-
-        const buttonDefs = [
-            { id: 'btnFire',        label: '🎯 Fire Button' },
-            { id: 'btnSprint',      label: '🏃 Run / Sprint Button' },
-            { id: 'btnSlide',       label: '🌊 Slide Button' },
-            { id: 'btnJump',        label: '🦘 Jump Button' },
-            { id: 'btnCrouch',      label: '🧎 Crouch Button' },
-            { id: 'btnProne',       label: '🛌 Prone Button' },
-            { id: 'btnScope',       label: '🔭 Scope / ADS Button' },
-            { id: 'btnReload',      label: '🔄 Reload Button' },
-            { id: 'btnGrenade',     label: '💣 Grenade Button' },
-            { id: 'btnGlooWall',    label: '🛡️ Gloo Wall Button' },
-            { id: 'btnMedkit',      label: '➕ Medkit Button' },
-            { id: 'btnEmoteWheel',  label: '🎭 Emote Button' },
-            { id: 'joystickZone',   label: '🕹️ Virtual Joystick' },
-            { id: 'weaponStrip',    label: '🔫 Weapon Slots Strip' },
-            { id: 'minimapWrapper', label: '🗺️ Radar Minimap' },
-            { id: 'btnSettings',    label: '⚙️ Settings Button (Always Visible)', protected: true }
+        this.controls = [
+            { id: 'btnFire', name: '🔥 Fire Button' },
+            { id: 'btnScope', name: '🎯 Scope / Aim' },
+            { id: 'btnJump', name: '⬆️ Jump' },
+            { id: 'btnCrouch', name: '🦆 Crouch' },
+            { id: 'btnProne', name: '🛌 Prone' },
+            { id: 'btnSprint', name: '⚡ Auto-Run' },
+            { id: 'btnSlide', name: '💨 Slide' },
+            { id: 'btnReload', name: '🔄 Reload' },
+            { id: 'btnGrenade', name: '💣 Grenade' },
+            { id: 'btnGlooWall', name: '🛡️ Gloo Wall' },
+            { id: 'btnDrone', name: '🛸 Recon Drone' },
+            { id: 'btnMedkit', name: '💊 Medkit' },
+            { id: 'btnBag', name: '🎒 Backpack' },
+            { id: 'btnEmoteWheel', name: '💃 Emote Wheel' },
+            { id: 'joystickZone', name: '🕹️ Move Joystick' },
+            { id: 'weaponStrip', name: '🔫 Weapon Bar' },
+            { id: 'minimapWrapper', name: '🗺️ Minimap Radar' },
+            { id: 'voiceHudDock', name: '🎙️ Voice Controls' },
+            { id: 'btnVoicePtt', name: '🗣️ Push-To-Talk' }
         ];
 
-        const modal = document.createElement('div');
-        modal.id = 'hudCustomizerModal';
-        modal.style.cssText = `
-            position:fixed; inset:0; background:rgba(5,10,20,0.72);
-            backdrop-filter:blur(4px);
-            z-index:9999; display:flex; flex-direction:column;
-            align-items:center; overflow-y:auto; padding:16px;
-            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-        `;
+        this.defaultSettings = {};
+        this.controls.forEach(c => {
+            this.defaultSettings[c.id] = {
+                visible: true,
+                opacity: 1.0,
+                scale: 1.0,
+                leftPct: null,
+                topPct: null
+            };
+        });
 
-        const header = document.createElement('div');
-        header.style.cssText = `
-            width:100%; max-width:540px; display:flex; justify-content:space-between;
-            align-items:center; margin-bottom:10px; position:sticky; top:0;
-            background:rgba(5,10,20,0.92); padding:10px 12px; border-radius:14px;
-            border:1px solid rgba(250,204,21,0.35); z-index:2;
-        `;
-        header.innerHTML = `
-            <span style="color:#FACC15;font-size:16px;font-weight:900;letter-spacing:0.8px;">
-                🎮 CUSTOM HUD SETTINGS
-            </span>
-            <div style="display:flex;gap:8px;">
-                <button id="hudResetAllBtn" style="
-                    background:rgba(239,68,68,0.18);border:1.5px solid #EF4444;
-                    color:#FCA5A5;padding:6px 12px;border-radius:10px;cursor:pointer;
-                    font-size:12px;font-weight:700;">↺ Reset All</button>
-                <button id="hudCloseBtn" style="
-                    background:#F59E0B;border:none;
-                    color:#0F172A;padding:6px 14px;border-radius:10px;cursor:pointer;
-                    font-size:12px;font-weight:800;">✓ Done</button>
-            </div>
-        `;
-        modal.appendChild(header);
+        this.settings = this.loadSettings();
+        this.backupBeforeEdit = null;
 
-        // Quick Presets Bar
-        const presetBar = document.createElement('div');
-        presetBar.style.cssText = `
-            width:100%; max-width:540px; display:flex; gap:8px; margin-bottom:10px;
-        `;
-        presetBar.innerHTML = `
-            <button class="hud-preset-btn" data-preset="default" style="
-                flex:1;background:rgba(30,41,59,0.9);border:1.5px solid rgba(148,163,184,0.4);
-                color:#E2E8F0;padding:8px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:700;">
-                ✨ Default (100%)</button>
-            <button class="hud-preset-btn" data-preset="pro" style="
-                flex:1;background:rgba(14,165,233,0.18);border:1.5px solid #38BDF8;
-                color:#BAE6FD;padding:8px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:700;">
-                🎯 Pro Translucent (65%)</button>
-            <button class="hud-preset-btn" data-preset="minimal" style="
-                flex:1;background:rgba(16,185,129,0.18);border:1.5px solid #10B981;
-                color:#A7F3D0;padding:8px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:700;">
-                🧹 Clean Minimal</button>
-        `;
-        modal.appendChild(presetBar);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => this.init());
+        } else {
+            this.init();
+        }
+    }
 
-        const tip = document.createElement('div');
-        tip.style.cssText = `
-            background:rgba(14,165,233,0.14);border:1px solid rgba(14,165,233,0.35);
-            border-radius:10px;padding:8px 14px;color:#7DD3FC;font-size:11.5px;
-            max-width:540px;width:100%;margin-bottom:10px;text-align:center;
-        `;
-        tip.textContent = 'Drag sliders for instant real-time transparency preview or toggle Show/Hide per control. Saved automatically.';
-        modal.appendChild(tip);
+    init() {
+        this.ensureEditorOverlay();
+        this.applyAllSettings();
+        this.bindGlobalDragHandlers();
 
-        // Build button rows
-        const grid = document.createElement('div');
-        grid.id = 'hudCustomizerGrid';
-        grid.style.cssText = `
-            width:100%;max-width:540px;display:flex;flex-direction:column;gap:8px;padding-bottom:24px;
-        `;
+        // Keep button positions responsive on orientation/resize changes
+        window.addEventListener('resize', () => {
+            this.applyAllSettings();
+        });
+    }
 
-        for (const def of buttonDefs) {
-            const cfg = this.settings[def.id] || this.defaultSettings[def.id] || { visible: true, opacity: 1 };
-            const minOp = def.protected ? 0.35 : 0.1;
-            const row = document.createElement('div');
-            row.setAttribute('data-btn-id', def.id);
-            row.style.cssText = `
-                background:rgba(15,23,42,0.88);border:1.5px solid rgba(255,255,255,0.12);
-                border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-            `;
-            row.innerHTML = `
-                <span style="color:#E2E8F0;font-size:13px;font-weight:700;flex:1;min-width:140px;">${def.label}</span>
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <label style="display:flex;align-items:center;gap:5px;cursor:${def.protected ? 'not-allowed' : 'pointer'};opacity:${def.protected ? '0.6' : '1'};">
-                        <input type="checkbox" class="hud-vis-check" data-id="${def.id}"
-                            ${cfg.visible ? 'checked' : ''} ${def.protected ? 'disabled' : ''}
-                            style="width:16px;height:16px;accent-color:#22C55E;cursor:${def.protected ? 'not-allowed' : 'pointer'};">
-                        <span style="color:#94A3B8;font-size:11px;">Show</span>
-                    </label>
-                    <div style="display:flex;align-items:center;gap:6px;">
-                        <span style="color:#94A3B8;font-size:11px;">Opacity</span>
-                        <input type="range" class="hud-opacity-slider" data-id="${def.id}"
-                            min="${minOp}" max="1.0" step="0.05" value="${cfg.opacity}"
-                            style="width:86px;accent-color:#38BDF8;cursor:pointer;">
-                        <span class="hud-opacity-val" style="color:#38BDF8;font-size:11px;font-weight:700;width:32px;text-align:right;">
-                            ${Math.round(cfg.opacity * 100)}%
-                        </span>
-                    </div>
-                    <button class="hud-reset-btn" data-id="${def.id}" title="Reset this button" style="
-                        background:transparent;border:1px solid rgba(100,116,139,0.45);
-                        color:#94A3B8;padding:4px 8px;border-radius:8px;cursor:pointer;
-                        font-size:11px;font-weight:700;">↺</button>
-                </div>
-            `;
-            grid.appendChild(row);
+    loadSettings() {
+        try {
+            const raw = localStorage.getItem(this.storageKey);
+            if (!raw) return JSON.parse(JSON.stringify(this.defaultSettings));
+            const parsed = JSON.parse(raw);
+            const merged = JSON.parse(JSON.stringify(this.defaultSettings));
+            this.controls.forEach(c => {
+                if (parsed[c.id]) {
+                    merged[c.id] = Object.assign({}, merged[c.id], parsed[c.id]);
+                }
+            });
+            return merged;
+        } catch (e) {
+            return JSON.parse(JSON.stringify(this.defaultSettings));
+        }
+    }
+
+    saveSettings() {
+        try {
+            localStorage.setItem(this.storageKey, JSON.stringify(this.settings));
+        } catch (e) {}
+    }
+
+    applyAllSettings() {
+        this.controls.forEach(c => this.applyControl(c.id));
+    }
+
+    applyControl(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const cfg = this.settings[id] || this.defaultSettings[id];
+        if (!cfg) return;
+
+        // Preserve original inline layout reset when null
+        if (cfg.leftPct !== null && cfg.topPct !== null && !isNaN(cfg.leftPct) && !isNaN(cfg.topPct)) {
+            el.style.position = 'fixed';
+            el.style.left = Math.max(0, Math.min(92, cfg.leftPct)).toFixed(2) + '%';
+            el.style.top = Math.max(0, Math.min(92, cfg.topPct)).toFixed(2) + '%';
+            el.style.right = 'auto';
+            el.style.bottom = 'auto';
+        } else {
+            el.style.left = '';
+            el.style.top = '';
+            el.style.right = '';
+            el.style.bottom = '';
+            if (id !== 'minimapWrapper') {
+                el.style.position = '';
+            }
         }
 
-        modal.appendChild(grid);
-        document.body.appendChild(modal);
+        const scale = Math.max(0.6, Math.min(1.5, Number(cfg.scale) || 1.0));
+        if (Math.abs(scale - 1.0) > 0.01) {
+            el.style.transform = `scale(${scale.toFixed(2)})`;
+            el.style.transformOrigin = 'center center';
+        } else {
+            el.style.transform = '';
+        }
 
-        // Bind events
-        document.getElementById('hudCloseBtn').addEventListener('click', () => {
-            modal.style.display = 'none';
-        });
-        document.getElementById('hudResetAllBtn').addEventListener('click', () => {
-            this.resetAll();
-            this._refreshModal();
-        });
+        const op = Math.max(0.15, Math.min(1.0, Number(cfg.opacity) || 1.0));
+        if (this.isEditing) {
+            el.style.display = '';
+            el.style.opacity = cfg.visible ? String(op) : '0.28';
+        } else {
+            el.style.display = cfg.visible ? '' : 'none';
+            el.style.opacity = String(op);
+        }
+    }
 
-        // Live real-time opacity preview on slider drag!
-        modal.addEventListener('input', (e) => {
-            if (e.target.classList.contains('hud-opacity-slider')) {
-                const id = e.target.getAttribute('data-id');
-                if (!id) return;
-                const val = parseFloat(e.target.value);
-                this.setOpacity(id, val);
-                const row = e.target.closest('[data-btn-id]');
-                const lbl = row?.querySelector('.hud-opacity-val');
-                if (lbl) lbl.textContent = Math.round(val * 100) + '%';
+    ensureEditorOverlay() {
+        if (document.getElementById('hudLayoutEditorBar')) return;
+
+        const style = document.createElement('style');
+        style.textContent = `
+            .hud-draggable-active {
+                outline: 2px dashed rgba(250, 204, 21, 0.92) !important;
+                outline-offset: 2px !important;
+                box-shadow: 0 0 18px rgba(250, 204, 21, 0.45) !important;
+                cursor: grab !important;
+                touch-action: none !important;
+                z-index: 60 !important;
             }
-        });
-
-        modal.addEventListener('change', (e) => {
-            const id = e.target.getAttribute('data-id');
-            if (!id) return;
-            if (e.target.classList.contains('hud-vis-check')) {
-                this.setVisible(id, e.target.checked);
+            .hud-draggable-selected {
+                outline: 2.5px solid #22d3ee !important;
+                box-shadow: 0 0 24px rgba(34, 211, 238, 0.85) !important;
+                z-index: 65 !important;
             }
+            #hudLayoutEditorBar {
+                position: fixed;
+                top: 10px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 250;
+                display: none;
+                flex-direction: column;
+                gap: 7px;
+                width: min(500px, 92vw);
+                padding: 10px 14px;
+                border-radius: 16px;
+                background: rgba(9, 14, 26, 0.94);
+                border: 1.5px solid rgba(56, 189, 248, 0.72);
+                box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+                backdrop-filter: blur(10px);
+                color: #f8fafc;
+                font-family: 'Outfit', system-ui, sans-serif;
+                pointer-events: auto;
+            }
+            #hudLayoutEditorBar.active { display: flex; }
+            .hud-ed-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .hud-ed-title {
+                font-size: 12px;
+                font-weight: 800;
+                color: #fde047;
+                letter-spacing: 0.4px;
+            }
+            .hud-ed-hint {
+                font-size: 10.5px;
+                color: #94a3b8;
+            }
+            .hud-ed-sliders {
+                display: grid;
+                grid-template-columns: 1fr 1fr auto;
+                gap: 10px;
+                align-items: center;
+                background: rgba(255,255,255,0.05);
+                border-radius: 10px;
+                padding: 6px 10px;
+            }
+            .hud-ed-slider-box {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                font-size: 10px;
+                font-weight: 700;
+                color: #cbd5e1;
+            }
+            .hud-ed-slider-box input[type=range] {
+                width: 100%;
+                accent-color: #38bdf8;
+                height: 18px;
+            }
+            .hud-ed-btn {
+                border: none;
+                border-radius: 9px;
+                padding: 6px 11px;
+                font-size: 11px;
+                font-weight: 800;
+                cursor: pointer;
+                color: #fff;
+                background: rgba(255,255,255,0.12);
+                border: 1px solid rgba(255,255,255,0.2);
+            }
+            .hud-ed-btn.save {
+                background: linear-gradient(135deg, #059669, #10b981);
+                border-color: #34d399;
+            }
+            .hud-ed-btn.reset {
+                background: rgba(239, 68, 68, 0.22);
+                border-color: rgba(248, 113, 113, 0.55);
+                color: #fecaca;
+            }
+            .hud-ed-btn.toggle-vis {
+                background: rgba(56, 189, 248, 0.22);
+                border-color: rgba(56, 189, 248, 0.55);
+                color: #bae6fd;
+            }
+        `;
+        document.head.appendChild(style);
+
+        const bar = document.createElement('div');
+        bar.id = 'hudLayoutEditorBar';
+        bar.innerHTML = `
+            <div class="hud-ed-row">
+                <div>
+                    <div class="hud-ed-title">✋ CUSTOM HUD LAYOUT — DRAG ANY BUTTON ANYWHERE</div>
+                    <div class="hud-ed-hint" id="hudEdSelectedLabel">Tap &amp; drag any highlighted control to reposition</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button id="hudEdResetOne" class="hud-ed-btn">↺ Reset One</button>
+                    <button id="hudEdResetAll" class="hud-ed-btn reset">Reset All</button>
+                    <button id="hudEdCancel" class="hud-ed-btn">Cancel</button>
+                    <button id="hudEdSave" class="hud-ed-btn save">💾 Save</button>
+                </div>
+            </div>
+            <div class="hud-ed-sliders">
+                <div class="hud-ed-slider-box">
+                    <span>SIZE: <b id="hudEdScaleVal">100%</b></span>
+                    <input type="range" id="hudEdScaleSlider" min="60" max="150" value="100" />
+                </div>
+                <div class="hud-ed-slider-box">
+                    <span>OPACITY: <b id="hudEdOpacityVal">100%</b></span>
+                    <input type="range" id="hudEdOpacitySlider" min="20" max="100" value="100" />
+                </div>
+                <button id="hudEdToggleVis" class="hud-ed-btn toggle-vis">👁 Visible</button>
+            </div>
+        `;
+        document.body.appendChild(bar);
+
+        document.getElementById('hudEdSave').addEventListener('click', () => this.exitLayoutEditor(true));
+        document.getElementById('hudEdCancel').addEventListener('click', () => this.exitLayoutEditor(false));
+        document.getElementById('hudEdResetAll').addEventListener('click', () => this.resetAll());
+        document.getElementById('hudEdResetOne').addEventListener('click', () => this.resetSelected());
+        document.getElementById('hudEdToggleVis').addEventListener('click', () => {
+            if (!this.selectedId) return;
+            const cfg = this.settings[this.selectedId];
+            cfg.visible = !cfg.visible;
+            this.applyControl(this.selectedId);
+            this.syncToolbarForSelected();
+        });
+        document.getElementById('hudEdScaleSlider').addEventListener('input', (e) => {
+            if (!this.selectedId) return;
+            const val = parseInt(e.target.value, 10) / 100;
+            this.settings[this.selectedId].scale = val;
+            document.getElementById('hudEdScaleVal').textContent = Math.round(val * 100) + '%';
+            this.applyControl(this.selectedId);
+        });
+        document.getElementById('hudEdOpacitySlider').addEventListener('input', (e) => {
+            if (!this.selectedId) return;
+            const val = parseInt(e.target.value, 10) / 100;
+            this.settings[this.selectedId].opacity = val;
+            document.getElementById('hudEdOpacityVal').textContent = Math.round(val * 100) + '%';
+            this.applyControl(this.selectedId);
+        });
+    }
+
+    openModal() {
+        // Direct interactive drag-and-drop Custom HUD editor on screen!
+        this.enterLayoutEditor();
+    }
+
+    enterLayoutEditor() {
+        if (this.isEditing) {
+            this.exitLayoutEditor(true);
+            return;
+        }
+        this.isEditing = true;
+        this.backupBeforeEdit = JSON.parse(JSON.stringify(this.settings));
+
+        // Ensure HUD layer is visible while customizing even if opened from menu
+        const hudLayer = document.getElementById('hudLayer');
+        if (hudLayer) {
+            this._wasHudHidden = hudLayer.classList.contains('hidden');
+            hudLayer.classList.remove('hidden');
+        }
+
+        const bar = document.getElementById('hudLayoutEditorBar');
+        if (bar) bar.classList.add('active');
+
+        this.controls.forEach(c => {
+            const el = document.getElementById(c.id);
+            if (!el) return;
+            el.classList.add('hud-draggable-active');
+            this.applyControl(c.id);
         });
 
-        modal.addEventListener('click', (e) => {
-            if (e.target.classList.contains('hud-reset-btn')) {
-                const id = e.target.getAttribute('data-id');
-                if (id) {
-                    this.resetButton(id);
-                    this._refreshModal();
+        this.selectControl(this.selectedId || 'btnFire');
+        if (window.hudManager) window.hudManager.isCustomizingHud = true;
+    }
+
+    exitLayoutEditor(save) {
+        if (!this.isEditing) return;
+        if (!save && this.backupBeforeEdit) {
+            this.settings = this.backupBeforeEdit;
+        } else if (save) {
+            this.saveSettings();
+        }
+        this.isEditing = false;
+        this.dragState = null;
+
+        const bar = document.getElementById('hudLayoutEditorBar');
+        if (bar) bar.classList.remove('active');
+
+        this.controls.forEach(c => {
+            const el = document.getElementById(c.id);
+            if (!el) return;
+            el.classList.remove('hud-draggable-active', 'hud-draggable-selected');
+        });
+
+        this.applyAllSettings();
+
+        const hudLayer = document.getElementById('hudLayer');
+        if (hudLayer && this._wasHudHidden) {
+            hudLayer.classList.add('hidden');
+        }
+        if (window.hudManager) {
+            window.hudManager.isCustomizingHud = false;
+            if (save && typeof window.hudManager.addKillFeed === 'function') {
+                window.hudManager.addKillFeed('🎛️ CUSTOM HUD', 'LAYOUT SAVED', 'SYSTEM', false);
+            }
+        }
+    }
+
+    selectControl(id) {
+        this.selectedId = id;
+        this.controls.forEach(c => {
+            const el = document.getElementById(c.id);
+            if (el) el.classList.toggle('hud-draggable-selected', c.id === id);
+        });
+        this.syncToolbarForSelected();
+    }
+
+    syncToolbarForSelected() {
+        const meta = this.controls.find(c => c.id === this.selectedId);
+        const cfg = this.settings[this.selectedId];
+        if (!meta || !cfg) return;
+        const lbl = document.getElementById('hudEdSelectedLabel');
+        const scaleSl = document.getElementById('hudEdScaleSlider');
+        const scaleVal = document.getElementById('hudEdScaleVal');
+        const opSl = document.getElementById('hudEdOpacitySlider');
+        const opVal = document.getElementById('hudEdOpacityVal');
+        const visBtn = document.getElementById('hudEdToggleVis');
+
+        if (lbl) lbl.textContent = `Selected: ${meta.name} — drag freely anywhere on screen`;
+        if (scaleSl) scaleSl.value = String(Math.round((cfg.scale || 1.0) * 100));
+        if (scaleVal) scaleVal.textContent = Math.round((cfg.scale || 1.0) * 100) + '%';
+        if (opSl) opSl.value = String(Math.round((cfg.opacity || 1.0) * 100));
+        if (opVal) opVal.textContent = Math.round((cfg.opacity || 1.0) * 100) + '%';
+        if (visBtn) visBtn.textContent = cfg.visible ? '👁 Visible' : '🙈 Hidden';
+    }
+
+    resetSelected() {
+        if (!this.selectedId) return;
+        this.settings[this.selectedId] = JSON.parse(JSON.stringify(this.defaultSettings[this.selectedId]));
+        this.applyControl(this.selectedId);
+        this.syncToolbarForSelected();
+    }
+
+    resetAll() {
+        this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
+        this.saveSettings();
+        this.applyAllSettings();
+        if (this.selectedId) this.syncToolbarForSelected();
+    }
+
+    bindGlobalDragHandlers() {
+        const getPoint = (e) => {
+            if (e.touches && e.touches.length > 0) {
+                return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+            return { x: e.clientX, y: e.clientY };
+        };
+
+        const findControlTarget = (target) => {
+            let cur = target;
+            while (cur && cur !== document.body) {
+                if (cur.id && this.controls.some(c => c.id === cur.id)) {
+                    return cur;
                 }
-            } else if (e.target.classList.contains('hud-preset-btn')) {
-                const preset = e.target.getAttribute('data-preset');
-                if (preset) this.applyPreset(preset);
+                cur = cur.parentElement;
             }
-        });
-    }
+            return null;
+        };
 
-    _refreshModal() {
-        const grid = document.getElementById('hudCustomizerGrid');
-        if (!grid) return;
-        grid.querySelectorAll('[data-btn-id]').forEach(row => {
-            const id = row.getAttribute('data-btn-id');
-            const cfg = this.settings[id] || { visible: true, opacity: 1 };
-            const check = row.querySelector('.hud-vis-check');
-            const slider = row.querySelector('.hud-opacity-slider');
-            const lbl = row.querySelector('.hud-opacity-val');
-            if (check) check.checked = cfg.visible;
-            if (slider) slider.value = cfg.opacity;
-            if (lbl) lbl.textContent = Math.round(cfg.opacity * 100) + '%';
-        });
-    }
+        const onDown = (e) => {
+            if (!this.isEditing) return;
+            const editorBar = document.getElementById('hudLayoutEditorBar');
+            if (editorBar && editorBar.contains(e.target)) return;
 
-    closeModal() {
-        const modal = document.getElementById('hudCustomizerModal');
-        if (modal) modal.style.display = 'none';
+            const el = findControlTarget(e.target);
+            if (!el) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            this.selectControl(el.id);
+            const pt = getPoint(e);
+            const rect = el.getBoundingClientRect();
+            this.dragState = {
+                id: el.id,
+                el,
+                offsetX: pt.x - rect.left,
+                offsetY: pt.y - rect.top,
+                width: rect.width,
+                height: rect.height
+            };
+        };
+
+        const onMove = (e) => {
+            if (!this.isEditing || !this.dragState) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const pt = getPoint(e);
+            const vw = Math.max(window.innerWidth, 320);
+            const vh = Math.max(window.innerHeight, 240);
+            const maxLeft = Math.max(8, vw - this.dragState.width - 6);
+            const maxTop = Math.max(8, vh - this.dragState.height - 6);
+
+            const clampedLeft = Math.max(6, Math.min(maxLeft, pt.x - this.dragState.offsetX));
+            const clampedTop = Math.max(6, Math.min(maxTop, pt.y - this.dragState.offsetY));
+
+            const cfg = this.settings[this.dragState.id];
+            cfg.leftPct = (clampedLeft / vw) * 100;
+            cfg.topPct = (clampedTop / vh) * 100;
+            this.applyControl(this.dragState.id);
+        };
+
+        const onUp = () => {
+            if (this.dragState) {
+                this.dragState = null;
+            }
+        };
+
+        // Capture phase ensures game buttons don't fire while repositioning HUD!
+        window.addEventListener('touchstart', onDown, { capture: true, passive: false });
+        window.addEventListener('touchmove', onMove, { capture: true, passive: false });
+        window.addEventListener('touchend', onUp, { capture: true });
+        window.addEventListener('touchcancel', onUp, { capture: true });
+        window.addEventListener('mousedown', onDown, { capture: true });
+        window.addEventListener('mousemove', onMove, { capture: true });
+        window.addEventListener('mouseup', onUp, { capture: true });
     }
 }
 

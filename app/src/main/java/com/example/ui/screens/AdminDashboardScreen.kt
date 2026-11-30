@@ -17,20 +17,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -76,13 +84,23 @@ import com.example.data.local.WalletRequestStatus
 import com.example.data.local.WalletRequestType
 import com.example.domain.DateTimeUtil
 import com.example.domain.games.PlayPaymentConfig
+import com.example.domain.voice.VoiceMonthlyUsageRecord
+import com.example.domain.voice.VoiceProviderConfig
+import com.example.domain.voice.VoiceProviderStatus
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.payment.piprapay.PipraPayApiClient
+import com.example.payment.piprapay.PipraPayConnectionTestResult
+import com.example.payment.piprapay.PipraPayGlobalConfig
 import com.example.security.SecurityAuditReport
 import com.example.security.SecurityShield
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.MoneyText
 import com.example.ui.theme.LocalFinanceColors
+import com.example.update.GlobalUpdateConfig
+import com.example.update.InstalledAppVersion
+import com.example.update.UpdateConfigHistoryEntry
+import com.example.update.VersionUrlDiagnosticResult
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +119,8 @@ fun AdminDashboardScreen(
     adminEarnings: List<AdminEarningEntity> = emptyList(),
     securityAudit: SecurityAuditReport = SecurityShield.runIntegrityAudit(),
     screenShieldEnabled: Boolean = true,
+    isDefaultAdminRotated: Boolean = false,
+    adminBiometricLockEnabled: Boolean = false,
     adminDriveEmail: String = "",
     adminAutoDriveSyncEnabled: Boolean = true,
     adminDriveSyncStatus: String = "",
@@ -137,10 +157,37 @@ fun AdminDashboardScreen(
     onSendBroadcast: (String, String, String) -> Unit = { _, _, _ -> },
     onDeleteBroadcast: (Long) -> Unit = {},
     onToggleScreenShield: (Boolean) -> Unit = {},
+    onToggleAdminBiometricLock: (Boolean) -> Unit = {},
+    onCopySigningFingerprint: (String) -> Unit = {},
     onRefreshSecurityAudit: () -> Unit = {},
     onConnectAdminDrive: () -> Unit = {},
     onSyncAdminDriveNow: () -> Unit = {},
     onToggleAdminAutoDriveSync: (Boolean) -> Unit = {},
+    voiceProviders: List<VoiceProviderConfig> = emptyList(),
+    voiceMonthlyHistory: List<VoiceMonthlyUsageRecord> = emptyList(),
+    onAddOrUpdateVoiceProvider: (String, String, String, Double, Double, Int, VoiceProviderStatus, String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onUpdateVoiceProviderStatus: (String, VoiceProviderStatus) -> Unit = { _, _ -> },
+    onReconcileVoiceUsage: (String, Double, Double, Double) -> Unit = { _, _, _, _ -> },
+    onDeleteVoiceProvider: (String) -> Unit = {},
+    onSyncVoiceProvidersNow: () -> Unit = {},
+    globalUpdateConfig: GlobalUpdateConfig = GlobalUpdateConfig(),
+    installedAppVersion: InstalledAppVersion = InstalledAppVersion("1.0", 1L),
+    updateConfigHistory: List<UpdateConfigHistoryEntry> = emptyList(),
+    adminFirebaseEmail: String? = null,
+    isUpdateConfigBusy: Boolean = false,
+    updateDiagnosticResult: VersionUrlDiagnosticResult? = null,
+    onSignInAdminGoogleForCloud: () -> Unit = {},
+    onSaveGlobalUpdateUrls: (String, String) -> Unit = { _, _ -> },
+    onRefreshGlobalUpdateConfig: () -> Unit = {},
+    onTestUpdateVersionUrl: (String, String) -> Unit = { _, _ -> },
+    pipraPayConfig: PipraPayGlobalConfig = PipraPayGlobalConfig(),
+    isPipraPayApiKeyConfigured: Boolean = false,
+    isPipraPayBusy: Boolean = false,
+    pipraPayTestResult: PipraPayConnectionTestResult? = null,
+    onSavePipraPayConfig: (Boolean, String, String) -> Unit = { _, _, _ -> },
+    onTestPipraPayConnection: (String) -> Unit = {},
+    onRefundPipraPayDeposit: (PlayWalletRequestEntity) -> Unit = {},
+    onPostAdminNotice: (String) -> Unit = {},
     onExitAdmin: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -234,6 +281,49 @@ fun AdminDashboardScreen(
                     )
                     Tab(selected = selectedTab == 6, onClick = { selectedTab = 6 }, text = { Text(strings.adminAllTransactions, maxLines = 1) })
                     Tab(selected = selectedTab == 7, onClick = { selectedTab = 7 }, text = { Text(strings.adminSystemConfig, maxLines = 1) })
+                    Tab(
+                        selected = selectedTab == 8,
+                        onClick = { selectedTab = 8 },
+                        text = { Text("Voice", maxLines = 1) },
+                        modifier = Modifier.testTag("admin_tab_voice")
+                    )
+                    Tab(
+                        selected = selectedTab == 9,
+                        onClick = { selectedTab = 9 },
+                        text = { Text("Updates", maxLines = 1) },
+                        modifier = Modifier.testTag("admin_tab_updates")
+                    )
+                }
+
+                if (!isDefaultAdminRotated && selectedTab != 7) {
+                    androidx.compose.material3.Surface(
+                        color = Color(0xFFD97706).copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_top_rotate_password_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Security Alert: Default Admin login is active. Rotate password before public release.",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFD97706),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { selectedTab = 7 },
+                                modifier = Modifier.testTag("admin_banner_rotate_now_button")
+                            ) {
+                                Text("Rotate Now", fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
                 }
 
                 when (selectedTab) {
@@ -242,6 +332,15 @@ fun AdminDashboardScreen(
                     2 -> AdminPlayFinanceTab(
                         requests = playWalletRequests,
                         paymentConfig = playPaymentConfig,
+                        pipraPayConfig = pipraPayConfig,
+                        isPipraPayApiKeyConfigured = isPipraPayApiKeyConfigured,
+                        isPipraPayBusy = isPipraPayBusy,
+                        pipraPayTestResult = pipraPayTestResult,
+                        adminFirebaseEmail = adminFirebaseEmail,
+                        onSignInAdminGoogle = onSignInAdminGoogleForCloud,
+                        onSavePipraPayConfig = onSavePipraPayConfig,
+                        onTestPipraPayConnection = onTestPipraPayConnection,
+                        onRefundPipraPayDeposit = onRefundPipraPayDeposit,
                         onApproveDeposit = onApproveDeposit,
                         onRejectDeposit = onRejectDeposit,
                         onMarkWithdrawalPaid = onMarkWithdrawalPaid,
@@ -280,6 +379,8 @@ fun AdminDashboardScreen(
                         configs = configs,
                         securityAudit = securityAudit,
                         screenShieldEnabled = screenShieldEnabled,
+                        isDefaultAdminRotated = isDefaultAdminRotated,
+                        adminBiometricLockEnabled = adminBiometricLockEnabled,
                         adminDriveEmail = adminDriveEmail,
                         adminAutoDriveSyncEnabled = adminAutoDriveSyncEnabled,
                         adminDriveSyncStatus = adminDriveSyncStatus,
@@ -295,10 +396,34 @@ fun AdminDashboardScreen(
                         onUpdateSecretAdminCredentials = onUpdateSecretAdminCredentials,
                         onUpdateAdminPortalKey = onUpdateAdminPortalKey,
                         onToggleScreenShield = onToggleScreenShield,
+                        onToggleAdminBiometricLock = onToggleAdminBiometricLock,
+                        onCopySigningFingerprint = onCopySigningFingerprint,
                         onRefreshSecurityAudit = onRefreshSecurityAudit,
                         onConnectAdminDrive = onConnectAdminDrive,
                         onSyncAdminDriveNow = onSyncAdminDriveNow,
                         onToggleAdminAutoDriveSync = onToggleAdminAutoDriveSync
+                    )
+                    8 -> AdminVoiceProvidersTab(
+                        providers = voiceProviders,
+                        monthlyHistory = voiceMonthlyHistory,
+                        onAddOrUpdateProvider = onAddOrUpdateVoiceProvider,
+                        onUpdateStatus = onUpdateVoiceProviderStatus,
+                        onReconcileUsage = onReconcileVoiceUsage,
+                        onDeleteProvider = onDeleteVoiceProvider,
+                        onSyncCloudNow = onSyncVoiceProvidersNow,
+                        onCopiedNotice = onPostAdminNotice
+                    )
+                    9 -> AdminUpdateSettingsTab(
+                        globalConfig = globalUpdateConfig,
+                        installedVersion = installedAppVersion,
+                        configHistory = updateConfigHistory,
+                        adminAuthEmail = adminFirebaseEmail,
+                        isBusy = isUpdateConfigBusy,
+                        diagnosticResult = updateDiagnosticResult,
+                        onSignInAdminGoogle = onSignInAdminGoogleForCloud,
+                        onSaveGlobalUrls = onSaveGlobalUpdateUrls,
+                        onRefreshFromCloud = onRefreshGlobalUpdateConfig,
+                        onTestVersionUrl = onTestUpdateVersionUrl
                     )
                 }
             }
@@ -310,12 +435,25 @@ fun AdminDashboardScreen(
 private fun AdminPlayFinanceTab(
     requests: List<PlayWalletRequestEntity>,
     paymentConfig: PlayPaymentConfig,
+    pipraPayConfig: PipraPayGlobalConfig,
+    isPipraPayApiKeyConfigured: Boolean,
+    isPipraPayBusy: Boolean,
+    pipraPayTestResult: PipraPayConnectionTestResult?,
+    adminFirebaseEmail: String?,
+    onSignInAdminGoogle: () -> Unit,
+    onSavePipraPayConfig: (Boolean, String, String) -> Unit,
+    onTestPipraPayConnection: (String) -> Unit,
+    onRefundPipraPayDeposit: (PlayWalletRequestEntity) -> Unit,
     onApproveDeposit: (Long) -> Unit,
     onRejectDeposit: (Long) -> Unit,
     onMarkWithdrawalPaid: (Long) -> Unit,
     onRejectWithdrawalRefund: (Long) -> Unit,
     onSavePaymentConfig: (PlayPaymentConfig) -> Unit
 ) {
+    var autoDepositOn by remember(pipraPayConfig.autoDepositEnabled) { mutableStateOf(pipraPayConfig.autoDepositEnabled) }
+    var pipraBaseUrl by remember(pipraPayConfig.baseUrl) { mutableStateOf(pipraPayConfig.baseUrl) }
+    val normalizedUrlCheck = remember(pipraBaseUrl) { PipraPayApiClient.normalizeAndValidateBaseUrl(pipraBaseUrl) }
+
     var bkash by remember(paymentConfig.bkashNumber) { mutableStateOf(paymentConfig.bkashNumber) }
     var nagad by remember(paymentConfig.nagadNumber) { mutableStateOf(paymentConfig.nagadNumber) }
     var rocket by remember(paymentConfig.rocketNumber) { mutableStateOf(paymentConfig.rocketNumber) }
@@ -338,6 +476,185 @@ private fun AdminPlayFinanceTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item(key = "admin_piprapay_control") {
+            LedgerCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = if (autoDepositOn) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = "PipraPay Auto-Deposit Control",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = if (autoDepositOn) "AUTO PIPRAPAY ACTIVE (All Users)" else "MANUAL APPROVAL ACTIVE (All Users)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (autoDepositOn) Color(0xFF16A34A) else Color(0xFFD97706)
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = autoDepositOn,
+                        onCheckedChange = { autoDepositOn = it },
+                        modifier = Modifier.testTag("admin_piprapay_auto_toggle")
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Switch globally between Instant Automatic Deposit (PipraPay gateway) and Manual Deposit Approval (bKash/Nagad/Rocket/Binance TrxID).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                // Secrets Panel API Key Status Badge (Never editable in UI!)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isPipraPayApiKeyConfigured) Color(0x1A16A34A) else MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPipraPayApiKeyConfigured) Color(0x6616A34A) else MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPipraPayApiKeyConfigured) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (isPipraPayApiKeyConfigured) Color(0xFF16A34A) else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isPipraPayApiKeyConfigured) {
+                                "PIPRAPAY_API_KEY configured securely via BuildConfig Secrets."
+                            } else {
+                                "PIPRAPAY_API_KEY not set yet. Add it in the AI Studio Secrets panel."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPipraPayApiKeyConfigured) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = pipraBaseUrl,
+                    onValueChange = { pipraBaseUrl = it },
+                    label = { Text("PipraPay Base URL (HTTPS)") },
+                    placeholder = { Text("https://payment.jtblion.top") },
+                    isError = pipraBaseUrl.isNotBlank() && normalizedUrlCheck.isFailure,
+                    supportingText = {
+                        if (pipraBaseUrl.isNotBlank() && normalizedUrlCheck.isFailure) {
+                            Text(
+                                normalizedUrlCheck.exceptionOrNull()?.message ?: "Enter a valid HTTPS URL",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            val base = normalizedUrlCheck.getOrDefault("https://payment.jtblion.top")
+                            Text(
+                                "API Base: $base/api\n" +
+                                    "Checkout: $base/api/checkout/redirect • Verify: $base/api/verify-payment • Refund: $base/api/refund-payment"
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_piprapay_url_input")
+                )
+
+                if (adminFirebaseEmail.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onSignInAdminGoogle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_piprapay_google_signin_btn")
+                    ) {
+                        Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign in Admin Google to Publish Globally", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Cloud Admin Session: $adminFirebaseEmail • Sync Source: ${pipraPayConfig.source.name}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onSavePipraPayConfig(autoDepositOn, pipraBaseUrl, pipraPayConfig.currency) },
+                        enabled = !isPipraPayBusy && normalizedUrlCheck.isSuccess,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("admin_piprapay_save_btn")
+                    ) {
+                        if (isPipraPayBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Save Global Settings", fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { onTestPipraPayConnection(pipraBaseUrl) },
+                        enabled = !isPipraPayBusy && normalizedUrlCheck.isSuccess,
+                        modifier = Modifier.testTag("admin_piprapay_test_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Test")
+                    }
+                }
+
+                pipraPayTestResult?.let { diag ->
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (diag.success) Color(0x1A16A34A) else MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = diag.summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (diag.success) Color(0xFF15803D) else MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         item(key = "admin_payment_numbers") {
             LedgerCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Payment Accounts & Binance USDT Setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -478,6 +795,21 @@ private fun AdminPlayFinanceTab(
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Reject & Refund") }
                             }
+                        }
+                    } else if (
+                        req.requestType == WalletRequestType.DEPOSIT &&
+                        req.status == WalletRequestStatus.APPROVED &&
+                        req.transactionId.startsWith("PP:", ignoreCase = true)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onRefundPipraPayDeposit(req) },
+                            enabled = !isPipraPayBusy,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_piprapay_refund_${req.id}")
+                        ) {
+                            Text("Issue PipraPay Refund (${req.transactionId})", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -650,6 +982,8 @@ private fun AdminSystemTab(
     configs: List<AppConfigEntity>,
     securityAudit: SecurityAuditReport,
     screenShieldEnabled: Boolean,
+    isDefaultAdminRotated: Boolean,
+    adminBiometricLockEnabled: Boolean,
     adminDriveEmail: String,
     adminAutoDriveSyncEnabled: Boolean,
     adminDriveSyncStatus: String,
@@ -665,6 +999,8 @@ private fun AdminSystemTab(
     onUpdateSecretAdminCredentials: (String, String) -> Unit,
     onUpdateAdminPortalKey: (String) -> Unit,
     onToggleScreenShield: (Boolean) -> Unit,
+    onToggleAdminBiometricLock: (Boolean) -> Unit,
+    onCopySigningFingerprint: (String) -> Unit,
     onRefreshSecurityAudit: () -> Unit,
     onConnectAdminDrive: () -> Unit,
     onSyncAdminDriveNow: () -> Unit,
@@ -687,13 +1023,17 @@ private fun AdminSystemTab(
                 onRefreshSecurityAudit = onRefreshSecurityAudit,
                 onConnectAdminDrive = onConnectAdminDrive,
                 onSyncAdminDriveNow = onSyncAdminDriveNow,
-                onToggleAdminAutoDriveSync = onToggleAdminAutoDriveSync
+                onToggleAdminAutoDriveSync = onToggleAdminAutoDriveSync,
+                adminBiometricLockEnabled = adminBiometricLockEnabled,
+                onToggleAdminBiometricLock = onToggleAdminBiometricLock,
+                onCopySigningFingerprint = onCopySigningFingerprint
             )
         }
         item {
             AdminSecretLoginConfigCard(
                 onUpdateSecretCredentials = onUpdateSecretAdminCredentials,
-                onUpdateAdminPortalKey = onUpdateAdminPortalKey
+                onUpdateAdminPortalKey = onUpdateAdminPortalKey,
+                isDefaultAdminRotated = isDefaultAdminRotated
             )
         }
         item {

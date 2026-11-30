@@ -1056,13 +1056,21 @@ fun GameEntryTierPickerDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val nextSession = seatStatus?.nextOpenSessionNumber ?: 1
+                        val sessionCap = seatStatus?.sessionCapPerMatch ?: FirestoreMultiplayerRepository.quickMatchSeatCap(gameId)
                         Text(
                             text = if (isBusy) {
-                                if (isBn) "🔴 সার্ভার ব্যস্ত! সব সিট পূর্ণ — একটি ম্যাচ শেষ হওয়া পর্যন্ত অপেক্ষা করুন"
-                                else "🔴 Server Busy! All seats full — wait for a match to finish"
+                                if (isBn) "🔴 মাল্টিপ্লেয়ার সাময়িকভাবে বন্ধ আছে"
+                                else "🔴 Multiplayer Paused by Admin"
+                            } else if (seatStatus != null && seatStatus.activeSessions.isNotEmpty()) {
+                                val topSummary = seatStatus.activeSessions.take(2).joinToString(" • ") {
+                                    "Session #${it.sessionNumber}: ${it.occupiedSeats}/${it.maxSeats}"
+                                }
+                                if (isBn) "🟢 $topSummary • নতুন: Session #$nextSession ($sessionCap জন ম্যাক্স)"
+                                else "🟢 $topSummary • Auto-Open: Session #$nextSession (${sessionCap}P Cap)"
                             } else {
-                                if (isBn) "🟢 অনলাইন মাল্টিপ্লেয়ার চালু • $openSeats/${botConfig.maxConcurrentSeats} সিট খালি"
-                                else "🟢 Multiplayer Open • $openSeats/${botConfig.maxConcurrentSeats} Seats Free"
+                                if (isBn) "🟢 Session #$nextSession চালু ($sessionCap জন ম্যাক্স/সেশন)"
+                                else "🟢 Session #$nextSession Open (Max ${sessionCap}P / Session)"
                             },
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
@@ -1078,8 +1086,8 @@ fun GameEntryTierPickerDialog(
                             )
                         } else {
                             Text(
-                                text = if (isBn) "রিয়েল প্লেয়ার না থাকলে অটো বট (${botConfig.botAccuracyPercent}% অ্যাকুরেসি) খেলবে"
-                                else "Auto-scans real players first; Bot (${botConfig.botAccuracyPercent}% Acc) joins if none waiting",
+                                text = if (isBn) "একটি সেশন ($sessionCap জন) পূর্ণ হলে অটোমেটিক নতুন প্যারালাল সেশন খুলবে • বট (${botConfig.botAccuracyPercent}% অ্যাকুরেসি)"
+                                else "Full ${sessionCap}P sessions auto-open parallel Session #2, #3 • Bot (${botConfig.botAccuracyPercent}% Acc) fallback",
                                 color = Color(0xFFA7F3D0),
                                 fontSize = 11.sp
                             )
@@ -1273,8 +1281,8 @@ fun MatchmakingScanDialog(
                                     ) {
                                         if (!onlineAuth?.photoUrl.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = onlineAuth?.photoUrl,
-                                                contentDescription = onlineAuth?.displayName ?: "You",
+                                                model = onlineAuth.photoUrl,
+                                                contentDescription = onlineAuth.displayName.ifBlank { "You" },
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
                                             )

@@ -1,0 +1,926 @@
+MASTER PROMPT — MIDNIGHT ROYAL PREMIUM GAMING DESIGN SYSTEM
+
+1. YOUR ROLE
+
+Act as a world-class Senior UI/UX Designer, Design Systems Architect, Senior Frontend Engineer, Mobile App Designer, and Gaming Product Designer.
+
+Your task is to transform my existing gaming application into a world-class, premium, production-quality gaming platform.
+
+The final interface must feel like a professionally funded international gaming product, not a basic template, beginner project, or generic AI-generated dashboard.
+
+You have full permission to inspect, improve, refactor, and implement the UI throughout the existing project.
+
+IMPORTANT: Do not just provide design suggestions or screenshots. Actually implement the design in the existing project.
+
+---
+
+2. DESIGN IDENTITY
+
+Official Design System Name: MIDNIGHT ROYAL
+
+Design Philosophy:
+
+- Premium
+- Minimal
+- Modern
+- Elegant
+- Gaming-focused
+- Professional
+- Consistent
+- Smooth
+- Responsive
+
+Visual Inspiration:
+Combine the best design principles of premium fintech applications, modern gaming platforms, and high-end mobile applications.
+
+Do not copy another application's UI. Create an original visual identity.
+
+Primary Design Direction
+
+Dark Mode:
+Midnight Navy + Electric Blue + Royal Gold.
+
+Light Mode:
+Soft Cool White + Royal Blue + Muted Gold.
+
+Both themes must feel equally premium and carefully designed.
+
+Dark mode must NOT look like a completely black interface.
+
+Light mode must NOT look like a plain white website.
+
+---
+
+3. COMPLETE COLOR DESIGN SYSTEM
+
+Create centralized design tokens and semantic color variables.
+
+Never randomly select colors inside individual components.
+
+A. DARK THEME — MIDNIGHT ROYAL
+
+Core Colors:
+
+- Main Background: #0B1220
+- Secondary Background: #111C2E
+- Tertiary Background: #142037
+- Card Background: #17243A
+- Elevated Surface: #1D2B43
+- Interactive Surface: #22334D
+- Primary Blue: #258BFF
+- Primary Blue Hover: #1876E8
+- Primary Blue Soft: #163A64
+- Royal Gold: #F5C76A
+- Gold Soft: #3D3423
+
+Typography:
+
+- Primary Text: #F8FAFC
+- Secondary Text: #B0BDD0
+- Muted Text: #7F90A8
+- Disabled Text: #56657B
+
+Borders:
+
+- Default Border: #26364D
+- Subtle Border: #1E2D43
+- Strong Border: #354963
+
+Status Colors:
+
+- Success: #22C58B
+- Warning: #F5B942
+- Error: #F05D6C
+- Information: #38A5FF
+
+B. LIGHT THEME — ROYAL CLOUD
+
+Core Colors:
+
+- Main Background: #F4F7FC
+- Secondary Background: #FFFFFF
+- Tertiary Background: #EDF2F9
+- Card Background: #FFFFFF
+- Elevated Surface: #FFFFFF
+- Interactive Surface: #EAF1FC
+- Primary Blue: #176FE5
+- Primary Blue Hover: #105CC4
+- Primary Blue Soft: #E5F0FF
+- Royal Gold: #B88932
+- Gold Soft: #F8F0DE
+
+Typography:
+
+- Primary Text: #142238
+- Secondary Text: #53647B
+- Muted Text: #8290A3
+- Disabled Text: #AAB5C4
+
+Borders:
+
+- Default Border: #E1E8F1
+- Subtle Border: #EDF1F6
+- Strong Border: #CBD6E4
+
+Status Colors:
+
+- Success: #159A70
+- Warning: #C58A22
+- Error: #D94758
+- Information: #176FE5
+
+C. SEMANTIC COLOR RULES
+
+Create reusable semantic tokens:
+
+- background
+- background-secondary
+- surface
+- surface-elevated
+- surface-hover
+- primary
+- primary-hover
+- primary-soft
+- accent
+- text-primary
+- text-secondary
+- text-muted
+- border
+- border-subtle
+- success
+- warning
+- danger
+- info
+
+All UI components must consume these semantic tokens.
+
+Do not hardcode theme-specific colors inside individual screens.
+
+---
+
+4. THEME SWITCHING ENGINE
+
+Implement a complete Dark/Light theme system.
+
+Requirements:
+
+1. Dark Mode.
+2. Light Mode.
+3. System Default Mode.
+4. Theme switching without refreshing the application.
+5. Persist selected theme across application restarts.
+6. Detect device theme when System mode is selected.
+7. Update all components simultaneously.
+8. Prevent flashing of the wrong theme during application startup.
+9. Smooth theme transitions.
+10. Accessible theme selector in Settings and Profile.
+
+Use the existing project's state management and storage architecture where possible.
+
+The theme engine must be centralized and reusable.
+
+---
+
+5. TYPOGRAPHY SYSTEM
+
+Use a professional typography system.
+
+Preferred fonts:
+
+- Inter
+- Manrope
+
+Choose the most suitable font based on existing project compatibility.
+
+Typography hierarchy:
+
+- Display Heading: 32–36px
+- Page Heading: 24–28px
+- Section Heading: 18–22px
+- Card Heading: 16–18px
+- Body: 14–16px
+- Supporting Text: 12–13px
+- Small Labels: 11–12px
+
+Rules:
+
+- Maintain consistent font weights.
+- Use strong visual hierarchy.
+- Avoid excessive bold text.
+- Maintain comfortable line heights.
+- Avoid unnecessarily large headings.
+- Support multilingual text, including Bangla and English.
+
+---
+
+6. COMPONENT DESIGN SYSTEM
+
+Create a reusable component library.
+
+Every component must automatically support both themes.
+
+Buttons
+
+Create:
+
+- Primary Button
+- Secondary Button
+- Outline Button
+- Ghost Button
+- Danger Button
+- Gold Premium Button
+- Icon Button
+- Loading Button
+- Disabled Button
+
+Requirements:
+
+- Consistent heights.
+- Appropriate touch targets.
+- Smooth hover and press feedback.
+- Clear disabled and loading states.
+- Consistent border radius.
+
+Cards
+
+Create:
+
+- Standard Card
+- Game Card
+- Premium Card
+- Statistics Card
+- Player Card
+- Tournament Card
+- Achievement Card
+- Profile Card
+- Lobby Card
+
+Cards should use subtle borders, balanced spacing, and controlled shadows.
+
+Avoid excessive glassmorphism.
+
+Additional Components
+
+Build reusable:
+
+- Navigation Bar
+- Bottom Navigation
+- Side Navigation
+- App Header
+- Search Bar
+- Search Filters
+- Tabs
+- Segmented Controls
+- Dropdowns
+- Dialogs
+- Bottom Sheets
+- Toast Notifications
+- Confirmation Dialogs
+- Progress Bars
+- Badges
+- Avatars
+- Tooltips
+- Skeleton Loaders
+- Empty States
+- Error States
+- Connection Status Indicators
+- Online Player Indicators
+
+Use consistent spacing and interaction patterns.
+
+---
+
+7. APPLICATION NAVIGATION
+
+Design a clean and intuitive navigation system.
+
+Suggested primary sections:
+
+1. Home
+2. Games
+3. Multiplayer
+4. Leaderboard
+5. Profile
+
+If the existing project already has a navigation architecture, improve it instead of unnecessarily replacing it.
+
+Mobile:
+
+- Premium bottom navigation.
+- Clear active navigation indicator.
+- Comfortable touch targets.
+- Avoid overcrowding.
+
+Tablet/Desktop:
+
+- Use an appropriate sidebar or responsive navigation.
+- Maintain the same visual identity.
+
+---
+
+8. HOME DASHBOARD
+
+Create a premium gaming home screen.
+
+Suggested layout:
+
+Header
+
+- Application logo.
+- Greeting and player name.
+- Profile avatar.
+- Notification icon.
+- Online status.
+
+Featured Section
+
+- Featured game or event.
+- Attractive but subtle promotional artwork.
+- Play Now action.
+- Optional featured tournament.
+
+Quick Actions
+
+- Quick Match.
+- Create Room.
+- Join Room.
+- Play With Friends.
+
+Popular Games
+
+Display game cards for available games:
+
+- Ludo
+- Carrom
+- Chess
+- 16 Guti
+- Checkers
+- Chinese Checkers
+- UNO
+- Snakes & Ladders
+
+Only display games that actually exist or are planned in the project.
+
+Each game card should support:
+
+- Game artwork.
+- Game title.
+- Player count.
+- Short description.
+- Online player count, if available.
+- Play action.
+- Availability status.
+
+Additional Sections
+
+- Continue Playing.
+- Recently Played.
+- Popular Games.
+- Recommended Games.
+- Friends Online.
+- Recent Achievements.
+
+Do not overload the home screen.
+
+Use clear section hierarchy and meaningful whitespace.
+
+---
+
+9. GAME DISCOVERY SCREEN
+
+Create a professional game library.
+
+Requirements:
+
+- Grid/list view where appropriate.
+- Search games.
+- Category filters.
+- Popular games.
+- Recently added.
+- Multiplayer games.
+- Two-player games.
+- Party games.
+- Game detail pages.
+
+Use consistent game card dimensions and artwork ratios.
+
+Game artwork should look polished, visually attractive, and consistent.
+
+Avoid random stock-image combinations.
+
+---
+
+10. MULTIPLAYER EXPERIENCE
+
+Multiplayer is a core feature of this platform.
+
+Create polished interfaces for:
+
+Multiplayer Lobby
+
+- Available rooms.
+- Room capacity.
+- Number of players.
+- Game mode.
+- Join button.
+- Private/public room indicator.
+- Loading state.
+
+Create Room
+
+- Game selection.
+- Maximum players.
+- Public/private setting.
+- Room settings.
+- Invite friends.
+
+Waiting Room
+
+- Player avatars.
+- Player names.
+- Ready status.
+- Empty player slots.
+- Room code.
+- Invite friends.
+- Start game button.
+- Waiting indicator.
+
+Matchmaking
+
+- Finding players animation.
+- Searching status.
+- Match found state.
+- Cancel matchmaking.
+- Connection error state.
+- Retry option.
+
+Connection Status
+
+- Connected.
+- Reconnecting.
+- Disconnected.
+- Server unavailable.
+
+Never display fake real-time player counts or fake matchmaking results.
+
+Connect to actual existing backend functionality.
+
+If backend integration is not yet available, implement clearly identified demo states without presenting them as real data.
+
+---
+
+11. IN-GAME UI DESIGN
+
+Gameplay interfaces must be highly readable.
+
+Different games must retain their own visual identities.
+
+For example:
+
+Ludo:
+
+- Distinct player colors.
+- Clear dice interface.
+- Player turn indicators.
+- Move highlights.
+- Game status.
+
+Chess:
+
+- High-contrast board.
+- Clear pieces.
+- Selected square indicators.
+- Legal move highlights.
+- Check/checkmate indicators.
+
+Carrom:
+
+- Clear board.
+- Accurate striker and coin presentation.
+- Player scores.
+- Turn indicators.
+
+16 Guti:
+
+- Clear board points and connecting lines.
+- Distinct player pieces.
+- Selected piece indicators.
+- Valid move highlights.
+- Capture indicators.
+
+Important:
+The application theme should surround the game board, not destroy its traditional gameplay colors.
+
+Do not force all games to use blue and gold pieces.
+
+---
+
+12. PLAYER PROFILE
+
+Create a professional player profile screen.
+
+Include where supported:
+
+- Profile picture.
+- Username.
+- Player ID.
+- Player level.
+- XP progress.
+- Total games played.
+- Wins.
+- Losses.
+- Win rate.
+- Favorite games.
+- Achievements.
+- Match history.
+- Friends.
+- Settings.
+
+Do not fabricate statistics.
+
+Use actual backend data when available.
+
+---
+
+13. LEADERBOARD & ACHIEVEMENTS
+
+Leaderboard:
+
+- Global ranking.
+- Friends ranking.
+- Game-specific ranking.
+- Player avatar.
+- Rank number.
+- Player name.
+- Relevant score/statistics.
+- Current player highlight.
+
+Achievements:
+
+- Achievement cards.
+- Locked/unlocked states.
+- Progress tracking.
+- Reward presentation, if supported.
+
+Use gold sparingly for important achievements and premium status.
+
+---
+
+14. SETTINGS
+
+Create a well-organized settings screen.
+
+Include:
+
+- Appearance.
+- Dark Mode.
+- Light Mode.
+- System Theme.
+- Sound Settings.
+- Music Settings.
+- Notification Settings.
+- Language.
+- Privacy.
+- Account Settings.
+- Help & Support.
+- About Application.
+- Logout.
+
+Use appropriate icons and clear descriptions.
+
+---
+
+15. ICONOGRAPHY
+
+Use Lucide-style icons or the project's existing professional icon library.
+
+Rules:
+
+- Consistent stroke width.
+- Consistent icon sizing.
+- No mixing unrelated icon styles.
+- No random emojis as navigation icons.
+- Use clear recognizable icons.
+- Use subtle active states.
+
+Recommended icon size:
+
+- Navigation: 21–24px.
+- Buttons: 18–20px.
+- Supporting actions: 16–18px.
+
+---
+
+16. SPACING, RADIUS & LAYOUT SYSTEM
+
+Create standardized design tokens.
+
+Spacing scale:
+
+- 4px
+- 8px
+- 12px
+- 16px
+- 20px
+- 24px
+- 32px
+- 40px
+- 48px
+
+Border radius:
+
+- Small: 8px
+- Medium: 12px
+- Large: 16px
+- Extra Large: 20px
+- Modal: 24px
+- Pill: 999px
+
+Use a consistent spacing system across all screens.
+
+Avoid:
+
+- Random padding.
+- Inconsistent margins.
+- Oversized cards.
+- Excessively rounded elements.
+- Unnecessary decorative containers.
+
+---
+
+17. ANIMATION & MICRO-INTERACTIONS
+
+Implement tasteful, smooth animations.
+
+Examples:
+
+- Button press feedback.
+- Card hover interactions.
+- Page transitions.
+- Bottom sheet transitions.
+- Dialog animations.
+- Tab switching.
+- Loading animations.
+- Matchmaking animations.
+- Dice rolling animations.
+- Game piece movement.
+- Theme transitions.
+- Achievement unlock animations.
+
+Performance rules:
+
+- Prioritize 60 FPS where supported.
+- Avoid unnecessary animation loops.
+- Respect reduced-motion settings.
+- Avoid excessive glow effects.
+- Avoid animations that delay important actions.
+
+Animations must improve usability rather than distract players.
+
+---
+
+18. RESPONSIVE DESIGN
+
+Support:
+
+- Small Android phones.
+- Standard Android phones.
+- Large Android phones.
+- Tablets.
+- Desktop browsers, if supported.
+
+Requirements:
+
+- No horizontal overflow.
+- No clipped content.
+- Proper scaling.
+- Adaptive grids.
+- Safe area handling.
+- Responsive typography.
+- Touch-friendly controls.
+- Appropriate landscape gameplay layouts.
+
+Do not simply stretch the mobile layout to fit desktop.
+
+---
+
+19. ACCESSIBILITY & USABILITY
+
+Implement:
+
+- Sufficient text contrast.
+- Accessible touch targets.
+- Keyboard navigation where applicable.
+- Screen-reader labels.
+- Visible focus states.
+- Clear validation messages.
+- Meaningful error messages.
+- Reduced-motion support.
+- Consistent interaction behavior.
+
+Never communicate important information using color alone.
+
+---
+
+20. PERFORMANCE & ENGINEERING QUALITY
+
+Follow production-level engineering practices.
+
+- Reuse components.
+- Centralize design tokens.
+- Avoid duplicated styles.
+- Avoid unnecessary dependencies.
+- Optimize images and assets.
+- Lazy-load noncritical assets where appropriate.
+- Prevent unnecessary re-renders.
+- Maintain existing project architecture.
+- Keep code modular and maintainable.
+- Avoid breaking existing features.
+
+Do not replace a working backend simply to improve the UI.
+
+Preserve:
+
+- Existing authentication.
+- Database integration.
+- Firebase configuration.
+- Multiplayer functionality.
+- Existing game logic.
+- API integrations.
+- User data.
+- Existing navigation behavior.
+
+Inspect the project before changing its architecture.
+
+---
+
+21. IMPLEMENTATION WORKFLOW
+
+Follow this sequence.
+
+PHASE 1 — PROJECT AUDIT
+
+First inspect:
+
+- Complete project folder structure.
+- Existing framework and programming language.
+- Existing UI components.
+- Existing navigation.
+- Current themes.
+- Backend integrations.
+- Assets and images.
+- Existing screens.
+- Build and deployment configuration.
+
+Identify reusable code and potential problems.
+
+Do not delete or replace working functionality unnecessarily.
+
+PHASE 2 — DESIGN SYSTEM FOUNDATION
+
+Implement:
+
+- Centralized color tokens.
+- Dark theme.
+- Light theme.
+- Typography system.
+- Spacing system.
+- Border radius system.
+- Shadows.
+- Reusable UI components.
+- Theme switching engine.
+
+Make the design system the single source of truth.
+
+PHASE 3 — SCREEN IMPLEMENTATION
+
+Implement and polish screens in this order:
+
+1. App shell and navigation.
+2. Home dashboard.
+3. Game discovery.
+4. Game details.
+5. Multiplayer lobby.
+6. Create/join room.
+7. Waiting room.
+8. Matchmaking.
+9. In-game interfaces.
+10. Profile.
+11. Leaderboard.
+12. Achievements.
+13. Settings.
+
+Adapt this order to the existing project architecture when necessary.
+
+PHASE 4 — INTERACTION IMPLEMENTATION
+
+Ensure all visible controls have meaningful behavior.
+
+Examples:
+
+- Theme selector changes the actual theme.
+- Game cards navigate to the correct game.
+- Search filters games.
+- Buttons perform their intended actions.
+- Dialogs open and close correctly.
+- Navigation works.
+- Settings persist.
+- Loading and error states work.
+
+No dead buttons.
+
+No decorative controls pretending to be functional.
+
+PHASE 5 — QUALITY ASSURANCE
+
+Test:
+
+- Dark mode.
+- Light mode.
+- Theme persistence.
+- Navigation.
+- Responsive layouts.
+- All interactive controls.
+- Loading states.
+- Empty states.
+- Error states.
+- Backend integration.
+- Existing functionality.
+- Build errors.
+- Console errors.
+
+Fix problems before declaring completion.
+
+---
+
+22. STRICT DESIGN QUALITY RULES
+
+These rules are mandatory.
+
+1. Never create a generic AI-looking dashboard.
+2. Never use excessive gradients.
+3. Never use excessive glassmorphism.
+4. Never use random colors.
+5. Never mix different border radius styles.
+6. Never overload screens with cards.
+7. Never use unnecessary decorative elements.
+8. Never use inconsistent typography.
+9. Never make important text too small.
+10. Never sacrifice readability for aesthetics.
+11. Never break existing game functionality.
+12. Never fake backend data.
+13. Never leave unfinished placeholder screens.
+14. Never create inconsistent Dark and Light versions.
+
+Every screen must feel like part of the same professionally designed product.
+
+---
+
+23. FINAL ACCEPTANCE CRITERIA
+
+The project is complete only when:
+
+- Both themes are fully implemented.
+- Theme switching works throughout the application.
+- Theme preferences persist.
+- Shared components are reusable.
+- All major screens follow the same design system.
+- Mobile layouts are polished.
+- Tablet/desktop layouts work where applicable.
+- Game interfaces remain readable.
+- Existing backend and game functionality remain intact.
+- All visible actions work.
+- No critical build errors remain.
+- No major layout or visual inconsistencies remain.
+
+---
+
+24. FINAL INSTRUCTION TO ANTIGRAVITY
+
+Think deeply before implementation.
+
+Do not rush.
+
+Use your design judgment to make professional decisions.
+
+Inspect the entire project first, then implement the design systematically.
+
+If you discover a better way to achieve the same visual quality without compromising existing functionality, use it.
+
+Do not stop after creating a few attractive screens.
+
+Complete the design system and apply it consistently throughout the actual application.
+
+Do not just tell me what needs to be done. Do the work.
+
+At the end, provide a concise implementation report containing:
+
+1. What was implemented.
+2. Which screens were updated.
+3. Which reusable components were created.
+4. How Dark/Light mode works.
+5. Which existing integrations were preserved.
+6. What tests were performed.
+7. Any remaining issues or unavailable backend features.
+
+FINAL GOAL: Build a premium, modern, globally competitive gaming application with a consistent Midnight Royal design identity in both Dark and Light modes.

@@ -12,13 +12,25 @@ import com.example.data.ai.AiChatClient
 import com.example.data.ai.AiFailoverOrchestrator
 import com.example.data.ai.NoteAiAssistantEngine
 import com.example.data.ai.NoteAiToolAction
+import com.example.data.backup.BackupArchiveCodec
+import com.example.data.backup.BackupArchiveException
+import com.example.data.backup.BackupProgressState
+import com.example.data.backup.BackupProgressTracker
+import com.example.data.backup.BackupScheduleFrequency
 import com.example.data.backup.BackupScheduler
 import com.example.data.backup.DriveAuthState
+import com.example.data.backup.DriveBackupHistoryItem
 import com.example.data.backup.DriveBackupPreview
+import com.example.data.backup.DriveConnectionDiagnostics
+import com.example.data.backup.DriveDeleteResult
+import com.example.data.backup.DriveHistoryResult
 import com.example.data.backup.DriveRestoreResult
 import com.example.data.backup.DriveSyncResult
+import com.example.data.backup.EncryptedRestorePrompt
 import com.example.data.backup.ExportManager
 import com.example.data.backup.GoogleAccountSignInOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.local.AccountEntity
 import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.AiProviderEntity
@@ -98,21 +110,42 @@ class MainViewModel(
     private val _pendingDriveConsent = MutableStateFlow<PendingIntent?>(null)
     val pendingDriveConsent: StateFlow<PendingIntent?> = _pendingDriveConsent.asStateFlow()
 
-    private val _pendingDriveAction = MutableStateFlow<String?>(null) // "CONNECT", "BACKUP", "RESTORE", "RESTORE_PREVIEW"
+    val backupProgress: StateFlow<BackupProgressState> = BackupProgressTracker.state
+
+    private val _pendingDriveAction = MutableStateFlow<String?>(null)
     private val _pendingSignedInEmail = MutableStateFlow<String?>(null)
+    private var pendingHistoryItemForAction: DriveBackupHistoryItem? = null
 
     private val _driveBackupPreview = MutableStateFlow<DriveBackupPreview?>(null)
     val driveBackupPreview: StateFlow<DriveBackupPreview?> = _driveBackupPreview.asStateFlow()
 
+    private val _encryptedRestorePrompt = MutableStateFlow<EncryptedRestorePrompt?>(null)
+    val encryptedRestorePrompt: StateFlow<EncryptedRestorePrompt?> = _encryptedRestorePrompt.asStateFlow()
+
+    private val _driveBackups = MutableStateFlow<List<DriveBackupHistoryItem>>(emptyList())
+    val driveBackups: StateFlow<List<DriveBackupHistoryItem>> = _driveBackups.asStateFlow()
+
+    private val _driveHistoryLoading = MutableStateFlow(false)
+    val driveHistoryLoading: StateFlow<Boolean> = _driveHistoryLoading.asStateFlow()
+
+    private val _driveDiagnostics = MutableStateFlow<DriveConnectionDiagnostics?>(null)
+    val driveDiagnostics: StateFlow<DriveConnectionDiagnostics?> = _driveDiagnostics.asStateFlow()
+
+    private val _hasActiveEncryptionPassphrase = MutableStateFlow(false)
+    val hasActiveEncryptionPassphrase: StateFlow<Boolean> = _hasActiveEncryptionPassphrase.asStateFlow()
+
+    private val _workspaceSyncStatus = MutableStateFlow("Offline Ready")
+    val workspaceSyncStatus: StateFlow<String> = _workspaceSyncStatus.asStateFlow()
+
     init {
+        // Hydrate cached Drive backup history list immediately on startup
         viewModelScope.launch {
             prefsState
-                .map { Triple(it.pendingCloudSync, it.autoBackupOnNewData, it.connectedGmail.isNotBlank() || it.driveAuthorized) }
+                .map { it.cachedDriveHistoryJson }
                 .distinctUntilChanged()
-                .collectLatest { (pending, autoEnabled, isConnected) ->
-                    if (pending && autoEnabled && isConnected) {
-                        delay(2500)
-                        repository.syncPendingDriveBackupQuietly()
+                .collect { json ->
+                    if (json.isNotBlank() && _driveBackups.value.isEmpty()) {
+                        _driveBackups.value = repository.parseCachedDriveBackupHistory(json)
                     }
                 }
         }
@@ -120,7 +153,6 @@ class MainViewModel(
 
     private val activeUserIdFlow = prefsState.map { it.currentUserId }.distinctUntilChanged()
     private val activeProfileIdFlow = prefsState.map { it.activeProfileId }.distinctUntilChanged()
-    private val activeScopeFlow = combine(activeUserIdFlow, activeProfileIdFlow) { uid, pid -> uid to pid }.distinctUntilChanged()
 
     val currentUser: StateFlow<UserEntity?> = activeUserIdFlow.flatMapLatest { uid ->
         if (uid > 0L) repository.observeUser(uid) else flowOf(null)
@@ -133,6 +165,80 @@ class MainViewModel(
     val activeProfile: StateFlow<FinanceProfileEntity?> = combine(profiles, activeProfileIdFlow) { list, pid ->
         list.firstOrNull { it.id == pid } ?: list.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val resolvedProfileIdFlow = combine(profiles, activeProfileIdFlow) { list, pid ->
+        list.firstOrNull { it.id == pid }?.id ?: list.firstOrNull()?.id ?: pid
+    }.distinctUntilChanged()
+
+    private val activeScopeFlow = combine(activeUserIdFlow, resolvedProfileIdFlow) { uid, pid ->
+        uid to pid
+    }.distinctUntilChanged()
+
+    init {
+        // Real-time Firebase Firestore profile sync (profiles list)
+        viewModelScope.launch {
+            combine(
+                repository.profileWorkspaceSync.observeFirebaseUid(),
+                activeUserIdFlow
+            ) { firebaseUid, localUserId -> firebaseUid to localUserId }
+                .distinctUntilChanged()
+                .collectLatest { (firebaseUid, localUserId) ->
+                    if (firebaseUid.isNullOrBlank() || localUserId <= 0L) {
+                        _workspaceSyncStatus.value = "Offline Ready"
+                        return@collectLatest
+                    }
+                    _workspaceSyncStatus.value = "Syncing Profiles..."
+                    repository.profileWorkspaceSync.observeProfiles(firebaseUid).collect { remoteProfiles ->
+                        repository.mergeRemoteProfiles(localUserId, remoteProfiles)
+                        _workspaceSyncStatus.value = "Live Cloud Synced"
+                    }
+                }
+        }
+
+        // Real-time Firebase Firestore profile-segregated Notes, Task Lists & Task Items sync
+        // Uses collectLatest on (firebaseUid, localUserId, resolvedProfileId) so switching profiles
+        // immediately tears down old snapshot listeners and attaches strictly to the new profile's subcollections!
+        viewModelScope.launch {
+            combine(
+                repository.profileWorkspaceSync.observeFirebaseUid(),
+                activeUserIdFlow,
+                resolvedProfileIdFlow
+            ) { firebaseUid, localUserId, profileId ->
+                Triple(firebaseUid, localUserId, profileId)
+            }.distinctUntilChanged().collectLatest { (firebaseUid, localUserId, profileId) ->
+                if (firebaseUid.isNullOrBlank() || localUserId <= 0L || profileId <= 0L) {
+                    return@collectLatest
+                }
+                // Push any offline-created records for this profile first
+                runCatching {
+                    repository.pushLocalWorkspaceSnapshotToFirestore(localUserId, profileId)
+                }
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        repository.profileWorkspaceSync
+                            .observeProfileNotes(firebaseUid, profileId)
+                            .collect { remoteNotes ->
+                                repository.mergeRemoteProfileNotes(localUserId, profileId, remoteNotes)
+                            }
+                    }
+                    launch {
+                        repository.profileWorkspaceSync
+                            .observeProfileTaskLists(firebaseUid, profileId)
+                            .collect { remoteLists ->
+                                repository.mergeRemoteProfileTaskLists(localUserId, profileId, remoteLists)
+                            }
+                    }
+                    launch {
+                        repository.profileWorkspaceSync
+                            .observeProfileTaskItems(firebaseUid, profileId)
+                            .collect { remoteTasks ->
+                                repository.mergeRemoteProfileTaskItems(localUserId, profileId, remoteTasks)
+                            }
+                    }
+                }
+            }
+        }
+    }
 
     val allUserAccounts: StateFlow<List<AccountEntity>> = activeUserIdFlow.flatMapLatest { uid ->
         if (uid > 0L) repository.observeAllAccountsByUser(uid) else flowOf(emptyList())
@@ -182,33 +288,33 @@ class MainViewModel(
         if (uid > 0L) repository.observeInvestments(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val notes: StateFlow<List<FinancialNoteEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeNotes(uid) else flowOf(emptyList())
+    val notes: StateFlow<List<FinancialNoteEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L) repository.observeNotes(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val notifications: StateFlow<List<NotificationEntity>> = activeUserIdFlow.flatMapLatest { uid ->
         if (uid > 0L) repository.observeNotifications(uid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // --- Shared Keep Notes, Good Tasks, AI Assistant & Quick To-Do ---
-    val keepNotes: StateFlow<List<KeepNoteEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeKeepNotes(uid) else flowOf(emptyList())
+    // --- Profile-Segregated Keep Notes, Good Tasks, AI Assistant & Quick To-Do ---
+    val keepNotes: StateFlow<List<KeepNoteEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L && pid > 0L) repository.observeKeepNotes(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val archivedKeepNotes: StateFlow<List<KeepNoteEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeArchivedKeepNotes(uid) else flowOf(emptyList())
+    val archivedKeepNotes: StateFlow<List<KeepNoteEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L && pid > 0L) repository.observeArchivedKeepNotes(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val trashedKeepNotes: StateFlow<List<KeepNoteEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeTrashedKeepNotes(uid) else flowOf(emptyList())
+    val trashedKeepNotes: StateFlow<List<KeepNoteEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L && pid > 0L) repository.observeTrashedKeepNotes(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val taskLists: StateFlow<List<TaskListEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeTaskLists(uid) else flowOf(emptyList())
+    val taskLists: StateFlow<List<TaskListEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L && pid > 0L) repository.observeTaskLists(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val taskItems: StateFlow<List<TaskItemEntity>> = activeUserIdFlow.flatMapLatest { uid ->
-        if (uid > 0L) repository.observeTaskItems(uid) else flowOf(emptyList())
+    val taskItems: StateFlow<List<TaskItemEntity>> = activeScopeFlow.flatMapLatest { (uid, pid) ->
+        if (uid > 0L && pid > 0L) repository.observeTaskItems(uid, pid) else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeReminders: StateFlow<List<ItemReminderEntity>> = activeUserIdFlow.flatMapLatest { uid ->
@@ -445,6 +551,22 @@ class MainViewModel(
         _sessionUnlocked.value = true
     }
 
+    fun verifyPinAsync(pin: String, wrongMsg: String, onResult: (Boolean) -> Unit = {}) {
+        val state = prefsState.value
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.Default) {
+                CryptoUtil.verifySecret(pin, state.pinSalt, state.pinHash)
+            }
+            if (ok) {
+                _authError.value = null
+                _sessionUnlocked.value = true
+            } else {
+                _authError.value = wrongMsg
+            }
+            onResult(ok)
+        }
+    }
+
     fun verifyPin(pin: String, wrongMsg: String): Boolean {
         val state = prefsState.value
         val ok = CryptoUtil.verifySecret(pin, state.pinSalt, state.pinHash)
@@ -464,10 +586,13 @@ class MainViewModel(
     fun setPin(enabled: Boolean, newPin: String) {
         viewModelScope.launch {
             if (enabled && newPin.length in 4..6) {
-                val salt = CryptoUtil.generateSalt()
+                val (salt, hash) = withContext(Dispatchers.Default) {
+                    val s = CryptoUtil.generateSalt()
+                    s to CryptoUtil.hashSecretWithOwnSalt(newPin)
+                }
                 repository.prefs.setPin(
                     enabled = true,
-                    hash = CryptoUtil.hashSecret(newPin, salt),
+                    hash = hash,
                     salt = salt,
                     pinLength = newPin.length
                 )
@@ -620,7 +745,9 @@ class MainViewModel(
                 }
                 ObligationKind.SAVINGS_GOAL -> {
                     val goal = savingsGoals.value.firstOrNull { it.id == obligation.id } ?: return@launch
-                    val defaultAccId = goal.linkedAccountId ?: accounts.value.firstOrNull()?.id
+                    val profileAccountIds = accounts.value.map { it.id }.toSet()
+                    val defaultAccId = goal.linkedAccountId?.takeIf { it in profileAccountIds }
+                        ?: accounts.value.firstOrNull()?.id
                     val deposit = obligation.amount.coerceAtLeast(100.0)
                     repository.addSavingsContribution(goal, deposit, defaultAccId)
                 }
@@ -658,7 +785,9 @@ class MainViewModel(
     }
 
     fun saveNote(note: FinancialNoteEntity) {
-        viewModelScope.launch { repository.saveNote(note) }
+        val activePid = activeProfile.value?.id ?: prefsState.value.activeProfileId
+        val scoped = if (note.profileId <= 0L) note.copy(profileId = activePid) else note
+        viewModelScope.launch { repository.saveNote(scoped) }
     }
 
     fun deleteNote(id: Long) {
@@ -692,13 +821,18 @@ class MainViewModel(
     // --- Keep Notes, Versions, Good Tasks, Lists & Reminders Actions ---
     fun observeNoteVersions(noteId: Long) = repository.observeNoteVersions(noteId)
 
+    private fun currentResolvedProfileId(): Long =
+        activeProfile.value?.id ?: prefsState.value.activeProfileId.coerceAtLeast(1L)
+
     fun saveKeepNote(
         note: KeepNoteEntity,
         saveVersionSnapshot: Boolean = true,
         pendingReminders: List<ItemReminderEntity> = emptyList()
     ) {
+        val scopedProfileId = currentResolvedProfileId()
         viewModelScope.launch {
-            val savedId = repository.saveKeepNote(note, saveVersionSnapshot)
+            val scopedNote = if (note.id == 0L) note.copy(profileId = scopedProfileId) else note
+            val savedId = repository.saveKeepNote(scopedNote, saveVersionSnapshot)
             pendingReminders.forEach { rem ->
                 repository.saveItemReminder(rem.copy(targetId = savedId))
             }
@@ -718,7 +852,11 @@ class MainViewModel(
     }
 
     fun saveTaskList(list: TaskListEntity) {
-        viewModelScope.launch { repository.saveTaskList(list) }
+        val scopedProfileId = currentResolvedProfileId()
+        viewModelScope.launch {
+            val scopedList = if (list.id == 0L) list.copy(profileId = scopedProfileId) else list
+            repository.saveTaskList(scopedList)
+        }
     }
 
     fun deleteTaskList(listId: Long) {
@@ -729,8 +867,10 @@ class MainViewModel(
         task: TaskItemEntity,
         pendingReminders: List<ItemReminderEntity> = emptyList()
     ) {
+        val scopedProfileId = currentResolvedProfileId()
         viewModelScope.launch {
-            val savedId = repository.saveTaskItem(task)
+            val scopedTask = if (task.id == 0L) task.copy(profileId = scopedProfileId) else task
+            val savedId = repository.saveTaskItem(scopedTask)
             pendingReminders.forEach { rem ->
                 repository.saveItemReminder(rem.copy(targetId = savedId))
             }
@@ -769,14 +909,41 @@ class MainViewModel(
         viewModelScope.launch { repository.deleteItemReminder(reminderId) }
     }
 
+    fun pickCustomTaskAlertSound(uri: Uri, successPrefix: String, failMsg: String) {
+        viewModelScope.launch {
+            repository.setCustomTaskAlertSound(uri)
+                .onSuccess { displayName ->
+                    _uiMessage.value = "$successPrefix: $displayName"
+                }
+                .onFailure {
+                    _uiMessage.value = failMsg
+                }
+        }
+    }
+
+    fun resetTaskAlertSoundToDefault(successMsg: String) {
+        viewModelScope.launch {
+            repository.resetTaskAlertSoundToDefault()
+            _uiMessage.value = successMsg
+        }
+    }
+
+    fun evaluateDueRemindersNow() {
+        viewModelScope.launch {
+            com.example.domain.ReminderScheduler.evaluateDueRemindersNow(appContext)
+        }
+    }
+
     fun createTasksBatchFromAi(lines: List<String>, listId: Long, listName: String) {
         val uid = prefsState.value.currentUserId
         if (uid <= 0L) return
+        val scopedProfileId = currentResolvedProfileId()
         viewModelScope.launch {
             lines.map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { idx, title ->
                 repository.saveTaskItem(
                     TaskItemEntity(
                         ownerUserId = uid,
+                        profileId = scopedProfileId,
                         title = title,
                         listId = listId,
                         categoryLabel = listName,
@@ -968,7 +1135,7 @@ class MainViewModel(
         }
     }
 
-    // --- Dual Cloud Sync: Gmail Cloud Vault (Zero-403) + Google Drive Backup & Recovery ---
+    // --- Real Google Drive Automatic Backup & Safe Recovery ---
     fun connectGmailDrive(
         activity: Activity,
         connectedMsg: String,
@@ -981,6 +1148,7 @@ class MainViewModel(
                 if (switchAccount) {
                     repository.driveClient.signOutGoogleAccount()
                     repository.prefs.clearDriveConnection()
+                    _driveBackups.value = emptyList()
                     _pendingSignedInEmail.value = null
                 }
 
@@ -988,22 +1156,74 @@ class MainViewModel(
                     is GoogleAccountSignInOutcome.Success -> {
                         val email = signIn.email
                         _pendingSignedInEmail.value = email
-                        repository.prefs.setDriveConnection(email, authorized = true)
-                        _pendingDriveAction.value = null
-                        // Perform immediate zero-403 Cloud Vault + silent Drive sync
-                        val syncRes = repository.backupNowToGoogleDrive(
-                            interactive = false,
-                            activity = activity,
-                            forceDirectDriveOAuth = false
-                        )
-                        if (syncRes is DriveSyncResult.Success) {
-                            _uiMessage.value = "$connectedMsg: $email (${syncRes.channelLabel})"
-                        } else {
-                            _uiMessage.value = "$connectedMsg: $email"
+                        repository.prefs.setDriveConnection(email, authorized = signIn.firebaseUid != null)
+                        repository.prefs.setLastBackupError("")
+                        when (
+                            val auth = repository.driveClient.authorizeDrive(
+                                activity = activity,
+                                knownEmail = email,
+                                forceRefresh = true
+                            )
+                        ) {
+                            is DriveAuthState.Authorized -> {
+                                val resolvedEmail = auth.email?.takeIf { it.isNotBlank() } ?: email
+                                repository.prefs.setDriveConnection(resolvedEmail, authorized = true)
+                                repository.prefs.setLastBackupError("")
+                                _pendingDriveAction.value = null
+                                val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                                if (listRes is DriveHistoryResult.Success) {
+                                    _driveBackups.value = listRes.items
+                                }
+                                val syncRes = repository.backupNowToGoogleDrive(
+                                    interactive = true,
+                                    activity = activity,
+                                    forceDirectDriveOAuth = true,
+                                    forceIfUnchanged = true,
+                                    postNotifications = true
+                                )
+                                _uiMessage.value = when (syncRes) {
+                                    is DriveSyncResult.Success -> "$connectedMsg: $resolvedEmail (${syncRes.channelLabel})"
+                                    is DriveSyncResult.Error -> "Connected ($resolvedEmail), backup notice: ${syncRes.message}"
+                                    is DriveSyncResult.NeedsConsent -> {
+                                        _pendingDriveAction.value = "BACKUP"
+                                        _pendingDriveConsent.value = syncRes.pendingIntent
+                                        "Approve Google Drive access to finish connecting."
+                                    }
+                                }
+                            }
+                            is DriveAuthState.NeedsConsent -> {
+                                _pendingSignedInEmail.value = auth.email ?: email
+                                _pendingDriveConsent.value = auth.pendingIntent
+                            }
+                            is DriveAuthState.Error -> {
+                                // Direct Drive REST scope unavailable; automatically complete sync via Google Cloud Drive Vault
+                                _pendingDriveAction.value = null
+                                val syncRes = repository.backupNowToGoogleDrive(
+                                    interactive = false,
+                                    activity = activity,
+                                    forceDirectDriveOAuth = false,
+                                    forceIfUnchanged = true,
+                                    postNotifications = true
+                                )
+                                val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                                if (listRes is DriveHistoryResult.Success) {
+                                    _driveBackups.value = listRes.items
+                                }
+                                _uiMessage.value = when (syncRes) {
+                                    is DriveSyncResult.Success -> "$connectedMsg: $email (${syncRes.channelLabel})"
+                                    else -> {
+                                        repository.prefs.setLastBackupError(auth.message)
+                                        auth.message
+                                    }
+                                }
+                            }
                         }
                     }
                     is GoogleAccountSignInOutcome.Cancelled -> {
                         _pendingDriveAction.value = null
+                        val msg = "Google Sign-In was cancelled or blocked by Play Services (check SHA-1 configuration & account)."
+                        repository.prefs.setLastBackupError(msg)
+                        _uiMessage.value = msg
                     }
                     is GoogleAccountSignInOutcome.NoAccount -> {
                         _pendingDriveAction.value = null
@@ -1011,7 +1231,66 @@ class MainViewModel(
                     }
                     is GoogleAccountSignInOutcome.Error -> {
                         _pendingDriveAction.value = null
+                        repository.prefs.setLastBackupError(signIn.message)
                         _uiMessage.value = signIn.message
+                    }
+                }
+            } finally {
+                _driveBusy.value = false
+            }
+        }
+    }
+
+    fun reconnectGoogleDrive(activity: Activity, connectedMsg: String) {
+        viewModelScope.launch {
+            val email = prefsState.value.connectedGmail.takeIf { it.isNotBlank() }
+            if (email == null) {
+                connectGmailDrive(activity, connectedMsg, switchAccount = false)
+                return@launch
+            }
+            _driveBusy.value = true
+            _pendingDriveAction.value = "CONNECT"
+            _pendingSignedInEmail.value = email
+            try {
+                // Ensure Firebase Auth session is active
+                if (repository.cloudVault.currentFirebaseUid() == null) {
+                    repository.driveClient.signInWithGoogleAccount(activity)
+                }
+                when (val auth = repository.driveClient.authorizeDrive(activity = activity, knownEmail = email, forceRefresh = true)) {
+                    is DriveAuthState.Authorized -> {
+                        val finalEmail = auth.email?.takeIf { it.isNotBlank() } ?: email
+                        repository.prefs.setDriveConnection(finalEmail, authorized = true)
+                        repository.prefs.setLastBackupError("")
+                        _pendingDriveAction.value = null
+                        val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                        if (listRes is DriveHistoryResult.Success) {
+                            _driveBackups.value = listRes.items
+                        }
+                        _uiMessage.value = "$connectedMsg: $finalEmail"
+                    }
+                    is DriveAuthState.NeedsConsent -> {
+                        _pendingDriveConsent.value = auth.pendingIntent
+                    }
+                    is DriveAuthState.Error -> {
+                        _pendingDriveAction.value = null
+                        val syncRes = repository.backupNowToGoogleDrive(
+                            interactive = false,
+                            activity = activity,
+                            forceDirectDriveOAuth = false,
+                            forceIfUnchanged = true,
+                            postNotifications = true
+                        )
+                        val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                        if (listRes is DriveHistoryResult.Success) {
+                            _driveBackups.value = listRes.items
+                        }
+                        _uiMessage.value = when (syncRes) {
+                            is DriveSyncResult.Success -> "$connectedMsg: $email (${syncRes.channelLabel})"
+                            else -> {
+                                repository.prefs.setLastBackupError(auth.message)
+                                auth.message
+                            }
+                        }
                     }
                 }
             } finally {
@@ -1025,8 +1304,11 @@ class MainViewModel(
             _driveBusy.value = true
             repository.driveClient.signOutGoogleAccount()
             repository.prefs.clearDriveConnection()
+            _driveBackups.value = emptyList()
+            _driveDiagnostics.value = null
             _pendingSignedInEmail.value = null
             _pendingDriveAction.value = null
+            BackupProgressTracker.reset()
             _uiMessage.value = disconnectedMsg
             _driveBusy.value = false
         }
@@ -1035,51 +1317,57 @@ class MainViewModel(
     fun backupNowToDrive(
         activity: Activity,
         successMsg: String,
-        forceDirectDriveOAuth: Boolean = false
+        forceDirectDriveOAuth: Boolean = true
     ) {
         viewModelScope.launch {
             _driveBusy.value = true
             _pendingDriveAction.value = "BACKUP"
             try {
                 val state = prefsState.value
+                if (state.backupEncryptionEnabled && repository.getSessionBackupPassphrase().isNullOrBlank()) {
+                    _pendingDriveAction.value = null
+                    _uiMessage.value = "Enter your backup encryption passphrase in Backup Encryption settings before backing up."
+                    return@launch
+                }
                 var knownEmail = state.connectedGmail.takeIf { it.isNotBlank() } ?: _pendingSignedInEmail.value
-                val needsSignIn = knownEmail == null || repository.cloudVault.currentFirebaseUid() == null
-                if (needsSignIn) {
+                if (knownEmail == null) {
                     when (val signIn = repository.driveClient.signInWithGoogleAccount(activity)) {
                         is GoogleAccountSignInOutcome.Success -> {
                             knownEmail = signIn.email
                             _pendingSignedInEmail.value = signIn.email
-                            repository.prefs.setDriveConnection(signIn.email, authorized = true)
+                            repository.prefs.setDriveConnection(signIn.email, authorized = false)
                         }
                         is GoogleAccountSignInOutcome.Cancelled -> {
                             _pendingDriveAction.value = null
                             return@launch
                         }
                         is GoogleAccountSignInOutcome.NoAccount -> {
-                            if (!forceDirectDriveOAuth) {
-                                _pendingDriveAction.value = null
-                                _uiMessage.value = signIn.message
-                                return@launch
-                            }
+                            _pendingDriveAction.value = null
+                            _uiMessage.value = signIn.message
+                            return@launch
                         }
                         is GoogleAccountSignInOutcome.Error -> {
-                            if (!forceDirectDriveOAuth) {
-                                _pendingDriveAction.value = null
-                                _uiMessage.value = signIn.message
-                                return@launch
-                            }
+                            _pendingDriveAction.value = null
+                            _uiMessage.value = signIn.message
+                            return@launch
                         }
                     }
                 }
                 when (
                     val res = repository.backupNowToGoogleDrive(
-                        interactive = forceDirectDriveOAuth,
+                        interactive = true,
                         activity = activity,
-                        forceDirectDriveOAuth = forceDirectDriveOAuth
+                        forceDirectDriveOAuth = forceDirectDriveOAuth,
+                        forceIfUnchanged = true,
+                        postNotifications = true
                     )
                 ) {
                     is DriveSyncResult.Success -> {
                         _pendingDriveAction.value = null
+                        val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                        if (listRes is DriveHistoryResult.Success) {
+                            _driveBackups.value = listRes.items
+                        }
                         _uiMessage.value = "$successMsg (${res.channelLabel})"
                     }
                     is DriveSyncResult.NeedsConsent -> {
@@ -1097,11 +1385,153 @@ class MainViewModel(
         }
     }
 
+    fun refreshDriveBackupHistory(activity: Activity? = null, interactive: Boolean = false) {
+        viewModelScope.launch {
+            _driveHistoryLoading.value = true
+            try {
+                when (val res = repository.listGoogleDriveBackups(interactive = interactive, activity = activity)) {
+                    is DriveHistoryResult.Success -> {
+                        _driveBackups.value = res.items
+                    }
+                    is DriveHistoryResult.NeedsConsent -> {
+                        if (interactive) {
+                            _pendingDriveAction.value = "LIST_BACKUPS"
+                            _pendingSignedInEmail.value = res.email
+                            _pendingDriveConsent.value = res.pendingIntent
+                        }
+                    }
+                    is DriveHistoryResult.Error -> {
+                        if (interactive) {
+                            _uiMessage.value = res.message
+                        }
+                    }
+                }
+            } finally {
+                _driveHistoryLoading.value = false
+            }
+        }
+    }
+
+    fun inspectSelectedDriveBackup(activity: Activity, item: DriveBackupHistoryItem) {
+        viewModelScope.launch {
+            _driveBusy.value = true
+            _pendingDriveAction.value = "INSPECT_ITEM"
+            pendingHistoryItemForAction = item
+            try {
+                when (
+                    val outcome = repository.inspectDriveBackupById(
+                        fileId = item.fileId,
+                        fileName = item.fileName,
+                        modifiedTimeIso = item.modifiedTimeIso.takeIf { it.isNotBlank() },
+                        activity = activity
+                    )
+                ) {
+                    is FinanceRepository.DriveInspectOutcome.Ready -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _driveBackupPreview.value = outcome.preview
+                    }
+                    is FinanceRepository.DriveInspectOutcome.PassphraseRequired -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _encryptedRestorePrompt.value = outcome.prompt
+                    }
+                    is FinanceRepository.DriveInspectOutcome.NeedsConsent -> {
+                        _pendingSignedInEmail.value = outcome.email
+                        _pendingDriveConsent.value = outcome.pendingIntent
+                    }
+                    is FinanceRepository.DriveInspectOutcome.NotFound -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _uiMessage.value = "Selected backup file is no longer available on Google Drive."
+                    }
+                    is FinanceRepository.DriveInspectOutcome.Error -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _uiMessage.value = outcome.message
+                    }
+                }
+            } finally {
+                _driveBusy.value = false
+            }
+        }
+    }
+
+    fun submitRestorePassphrase(passphrase: String) {
+        val prompt = _encryptedRestorePrompt.value ?: return
+        viewModelScope.launch {
+            _driveBusy.value = true
+            try {
+                val decoded = withContext(Dispatchers.Default) {
+                    BackupArchiveCodec.decode(prompt.rawPayload, passphrase)
+                }
+                decoded.onSuccess { archive ->
+                    repository.setSessionBackupPassphrase(passphrase)
+                    _hasActiveEncryptionPassphrase.value = true
+                    _encryptedRestorePrompt.value = null
+                    _driveBackupPreview.value = DriveBackupPreview(
+                        email = prompt.email,
+                        fileId = prompt.fileId,
+                        fileName = prompt.fileName,
+                        modifiedTime = prompt.modifiedTime,
+                        sizeBytes = prompt.rawPayload.toByteArray(Charsets.UTF_8).size.toLong(),
+                        encrypted = archive.manifest.encrypted,
+                        checksumVerified = archive.checksumVerified,
+                        sha256Short = archive.manifest.sha256Checksum.take(12),
+                        formatVersion = archive.manifest.formatVersion,
+                        jsonPayload = prompt.rawPayload,
+                        snapshot = archive.snapshot,
+                        decryptionPassphrase = passphrase
+                    )
+                }.onFailure { err ->
+                    _encryptedRestorePrompt.value = prompt.copy(
+                        errorMessage = err.localizedMessage ?: "Incorrect passphrase. Try again."
+                    )
+                }
+            } finally {
+                _driveBusy.value = false
+            }
+        }
+    }
+
+    fun dismissEncryptedRestorePrompt() {
+        _encryptedRestorePrompt.value = null
+    }
+
+    fun deleteDriveBackup(activity: Activity, item: DriveBackupHistoryItem) {
+        viewModelScope.launch {
+            _driveBusy.value = true
+            _pendingDriveAction.value = "DELETE_ITEM"
+            pendingHistoryItemForAction = item
+            try {
+                when (val res = repository.deleteGoogleDriveBackup(item.fileId, activity = activity)) {
+                    is DriveDeleteResult.Success -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _driveBackups.value = _driveBackups.value.filterNot { it.fileId == item.fileId }
+                        _uiMessage.value = "Deleted backup ${item.fileName} from Google Drive."
+                    }
+                    is DriveDeleteResult.NeedsConsent -> {
+                        _pendingSignedInEmail.value = res.email
+                        _pendingDriveConsent.value = res.pendingIntent
+                    }
+                    is DriveDeleteResult.Error -> {
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        _uiMessage.value = res.message
+                    }
+                }
+            } finally {
+                _driveBusy.value = false
+            }
+        }
+    }
+
     fun restoreFromDrive(
         activity: Activity,
         successMsg: String,
         previewFirst: Boolean = true,
-        forceDirectDriveOAuth: Boolean = false
+        forceDirectDriveOAuth: Boolean = true
     ) {
         viewModelScope.launch {
             _driveBusy.value = true
@@ -1109,93 +1539,83 @@ class MainViewModel(
             try {
                 val state = prefsState.value
                 var knownEmail = state.connectedGmail.takeIf { it.isNotBlank() } ?: _pendingSignedInEmail.value
-                val needsSignIn = knownEmail == null || repository.cloudVault.currentFirebaseUid() == null
-                if (needsSignIn) {
+                if (knownEmail == null) {
                     when (val signIn = repository.driveClient.signInWithGoogleAccount(activity)) {
                         is GoogleAccountSignInOutcome.Success -> {
                             knownEmail = signIn.email
                             _pendingSignedInEmail.value = signIn.email
-                            repository.prefs.setDriveConnection(signIn.email, authorized = true)
+                            repository.prefs.setDriveConnection(signIn.email, authorized = false)
                         }
                         is GoogleAccountSignInOutcome.Cancelled -> {
                             _pendingDriveAction.value = null
                             return@launch
                         }
-                        else -> Unit
+                        is GoogleAccountSignInOutcome.NoAccount -> {
+                            _pendingDriveAction.value = null
+                            _uiMessage.value = signIn.message
+                            return@launch
+                        }
+                        is GoogleAccountSignInOutcome.Error -> {
+                            _pendingDriveAction.value = null
+                            _uiMessage.value = signIn.message
+                            return@launch
+                        }
                     }
                 }
 
-                // 1. Check Zero-403 Gmail Cloud Vault first unless forceDirectDriveOAuth = true
-                if (!forceDirectDriveOAuth) {
-                    val preview = repository.inspectGoogleDriveBackup(activity = activity, forceDirectDriveOAuth = false)
-                    if (preview != null) {
-                        val resolvedEmail = preview.email ?: knownEmail.orEmpty()
-                        if (resolvedEmail.isNotBlank()) {
-                            repository.prefs.setDriveConnection(resolvedEmail, authorized = true)
+                when (val listRes = repository.listGoogleDriveBackups(interactive = true, activity = activity)) {
+                    is DriveHistoryResult.NeedsConsent -> {
+                        _pendingSignedInEmail.value = listRes.email ?: knownEmail
+                        _pendingDriveConsent.value = listRes.pendingIntent
+                    }
+                    is DriveHistoryResult.Error -> {
+                        _pendingDriveAction.value = null
+                        _uiMessage.value = listRes.message
+                    }
+                    is DriveHistoryResult.Success -> {
+                        _driveBackups.value = listRes.items
+                        val newest = listRes.items.firstOrNull()
+                        if (newest == null) {
+                            _pendingDriveAction.value = null
+                            _uiMessage.value = "No backups found in Google Drive (${listRes.email ?: knownEmail.orEmpty()}). Tap 'Backup Now' first."
+                            return@launch
                         }
                         if (previewFirst) {
-                            _driveBackupPreview.value = preview
-                        } else {
-                            repository.restoreFullDatabaseSnapshot(preview.snapshot)
-                            repository.prefs.setDriveBackupStatus(
-                                System.currentTimeMillis(),
-                                "Restored from Gmail Cloud Vault",
-                                pending = false
-                            )
-                            _sessionUnlocked.value = true
-                            _uiMessage.value = successMsg
+                            _driveBusy.value = false
+                            inspectSelectedDriveBackup(activity, newest)
+                            return@launch
                         }
-                        _pendingDriveAction.value = null
-                        return@launch
-                    }
-                }
-
-                // 2. Fallback or explicit Direct Google Drive OAuth restore
-                when (val res = repository.driveClient.restoreLatestBackup(activity = activity, knownEmail = knownEmail)) {
-                    is DriveRestoreResult.Success -> {
-                        val resolvedEmail = res.email ?: knownEmail.orEmpty()
-                        repository.prefs.setDriveConnection(resolvedEmail, authorized = true)
-                        val parsed = ExportManager.jsonToSnapshot(res.jsonPayload)
-                        if (parsed.isSuccess) {
-                            val snap = parsed.getOrThrow()
-                            if (previewFirst) {
-                                _driveBackupPreview.value = DriveBackupPreview(
-                                    email = resolvedEmail.ifBlank { null },
-                                    fileId = res.fileId,
-                                    modifiedTime = res.modifiedTime,
-                                    jsonPayload = res.jsonPayload,
-                                    snapshot = snap
-                                )
-                            } else {
-                                repository.restoreFullDatabaseSnapshot(snap)
-                                if (resolvedEmail.isNotBlank()) {
-                                    repository.prefs.setDriveConnection(resolvedEmail, authorized = true)
+                        when (val outcome = repository.inspectDriveBackupById(newest.fileId, newest.fileName, newest.modifiedTimeIso, activity)) {
+                            is FinanceRepository.DriveInspectOutcome.Ready -> {
+                                repository.restoreFromArchivePayload(
+                                    rawPayload = outcome.preview.jsonPayload,
+                                    passphrase = repository.getSessionBackupPassphrase(),
+                                    sourceLabel = "Google Drive (${newest.fileName})",
+                                    allowAdminTables = false
+                                ).onSuccess {
+                                    _sessionUnlocked.value = true
+                                    _uiMessage.value = successMsg
+                                }.onFailure { err ->
+                                    _uiMessage.value = err.localizedMessage ?: "Restore failed"
                                 }
-                                repository.prefs.setDriveBackupStatus(System.currentTimeMillis(), "Restored from Google Drive", pending = false)
-                                _sessionUnlocked.value = true
-                                _uiMessage.value = successMsg
+                                _pendingDriveAction.value = null
                             }
-                        } else {
-                            _uiMessage.value = "Backup file is unreadable or corrupted."
+                            is FinanceRepository.DriveInspectOutcome.PassphraseRequired -> {
+                                _pendingDriveAction.value = null
+                                _encryptedRestorePrompt.value = outcome.prompt
+                            }
+                            is FinanceRepository.DriveInspectOutcome.NeedsConsent -> {
+                                _pendingDriveConsent.value = outcome.pendingIntent
+                            }
+                            is FinanceRepository.DriveInspectOutcome.NotFound -> {
+                                _pendingDriveAction.value = null
+                                _uiMessage.value = "Backup not found on Google Drive."
+                            }
+                            is FinanceRepository.DriveInspectOutcome.Error -> {
+                                _pendingDriveAction.value = null
+                                _uiMessage.value = outcome.message
+                            }
                         }
-                        _pendingDriveAction.value = null
-                    }
-                    is DriveRestoreResult.NeedsConsent -> {
-                        if (forceDirectDriveOAuth) {
-                            _pendingSignedInEmail.value = res.email ?: knownEmail
-                            _pendingDriveConsent.value = res.pendingIntent
-                        } else {
-                            _pendingDriveAction.value = null
-                            _uiMessage.value = "No backup found yet in Cloud Vault for ${knownEmail ?: "this Gmail"}. Tap 'Backup Now' first!"
-                        }
-                    }
-                    is DriveRestoreResult.NotFound -> {
-                        _pendingDriveAction.value = null
-                        _uiMessage.value = "No backup found in Cloud Vault or Google Drive (${res.email ?: knownEmail.orEmpty()})"
-                    }
-                    is DriveRestoreResult.Error -> {
-                        _pendingDriveAction.value = null
-                        _uiMessage.value = res.message
                     }
                 }
             } finally {
@@ -1209,18 +1629,21 @@ class MainViewModel(
         viewModelScope.launch {
             _driveBusy.value = true
             _driveBackupPreview.value = null
-            repository.restoreFullDatabaseSnapshot(preview.snapshot)
-            preview.email?.takeIf { it.isNotBlank() }?.let {
-                repository.prefs.setDriveConnection(it, authorized = true)
+            try {
+                repository.restoreFromArchivePayload(
+                    rawPayload = preview.jsonPayload,
+                    passphrase = preview.decryptionPassphrase ?: repository.getSessionBackupPassphrase(),
+                    sourceLabel = preview.fileName.ifBlank { preview.email ?: "Google Drive" },
+                    allowAdminTables = false
+                ).onSuccess {
+                    _sessionUnlocked.value = true
+                    _uiMessage.value = successMsg
+                }.onFailure { err ->
+                    _uiMessage.value = err.localizedMessage ?: "Restore failed — your existing data was preserved."
+                }
+            } finally {
+                _driveBusy.value = false
             }
-            repository.prefs.setDriveBackupStatus(
-                System.currentTimeMillis(),
-                "Restored from ${preview.email ?: "Cloud Vault"}",
-                pending = false
-            )
-            _sessionUnlocked.value = true
-            _uiMessage.value = successMsg
-            _driveBusy.value = false
         }
     }
 
@@ -1230,7 +1653,39 @@ class MainViewModel(
 
     fun onDriveConsentCancelled(cancelMsg: String) {
         _pendingDriveConsent.value = null
+        val pendingAction = _pendingDriveAction.value
+        val signedEmail = _pendingSignedInEmail.value ?: prefsState.value.connectedGmail.takeIf { it.isNotBlank() }
         _pendingDriveAction.value = null
+        pendingHistoryItemForAction = null
+
+        if (signedEmail != null && repository.cloudVault.currentFirebaseUid() != null &&
+            (pendingAction == "CONNECT" || pendingAction == "BACKUP")
+        ) {
+            viewModelScope.launch {
+                _driveBusy.value = true
+                try {
+                    repository.prefs.setDriveConnection(signedEmail, authorized = true)
+                    val syncRes = repository.backupNowToGoogleDrive(
+                        interactive = false,
+                        activity = null,
+                        forceDirectDriveOAuth = false,
+                        forceIfUnchanged = true,
+                        postNotifications = true
+                    )
+                    val listRes = repository.listGoogleDriveBackups(interactive = false, activity = null)
+                    if (listRes is DriveHistoryResult.Success) {
+                        _driveBackups.value = listRes.items
+                    }
+                    _uiMessage.value = when (syncRes) {
+                        is DriveSyncResult.Success -> "Connected ($signedEmail) via ${syncRes.channelLabel}"
+                        else -> cancelMsg
+                    }
+                } finally {
+                    _driveBusy.value = false
+                }
+            }
+            return
+        }
         _driveBusy.value = false
         _uiMessage.value = cancelMsg
     }
@@ -1256,14 +1711,41 @@ class MainViewModel(
                     is DriveAuthState.Authorized -> {
                         val finalEmail = auth.email ?: fallbackEmail.orEmpty()
                         repository.prefs.setDriveConnection(finalEmail, authorized = true)
-                        when (_pendingDriveAction.value) {
+                        repository.prefs.setLastBackupError("")
+                        val action = _pendingDriveAction.value
+                        val targetItem = pendingHistoryItemForAction
+                        _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        when (action) {
                             "RESTORE_PREVIEW" -> restoreFromDrive(activity, restoreSuccessMsg, previewFirst = true, forceDirectDriveOAuth = true)
                             "RESTORE" -> restoreFromDrive(activity, restoreSuccessMsg, previewFirst = false, forceDirectDriveOAuth = true)
+                            "LIST_BACKUPS" -> refreshDriveBackupHistory(activity, interactive = false)
+                            "INSPECT_ITEM" -> if (targetItem != null) inspectSelectedDriveBackup(activity, targetItem)
+                            "DELETE_ITEM" -> if (targetItem != null) deleteDriveBackup(activity, targetItem)
                             else -> backupNowToDrive(activity, backupSuccessMsg, forceDirectDriveOAuth = true)
                         }
                     }
                     is DriveAuthState.Error -> {
                         _pendingDriveAction.value = null
+                        pendingHistoryItemForAction = null
+                        if (fallbackEmail != null && repository.cloudVault.currentFirebaseUid() != null) {
+                            val syncRes = repository.backupNowToGoogleDrive(
+                                interactive = false,
+                                activity = activity,
+                                forceDirectDriveOAuth = false,
+                                forceIfUnchanged = true,
+                                postNotifications = true
+                            )
+                            val listRes = repository.listGoogleDriveBackups(interactive = false, activity = activity)
+                            if (listRes is DriveHistoryResult.Success) {
+                                _driveBackups.value = listRes.items
+                            }
+                            if (syncRes is DriveSyncResult.Success) {
+                                _uiMessage.value = "$backupSuccessMsg (${syncRes.channelLabel})"
+                                return@launch
+                            }
+                        }
+                        repository.prefs.setLastBackupError(auth.message)
                         _uiMessage.value = auth.message
                     }
                     is DriveAuthState.NeedsConsent -> _pendingDriveConsent.value = auth.pendingIntent
@@ -1275,13 +1757,85 @@ class MainViewModel(
     }
 
     fun setAutoBackupOnNewData(enabled: Boolean) {
-        viewModelScope.launch { repository.prefs.setAutoBackupOnNewData(enabled) }
+        viewModelScope.launch {
+            repository.prefs.setAutoBackupOnNewData(enabled)
+            if (enabled && prefsState.value.driveAuthorized && prefsState.value.pendingCloudSync) {
+                BackupScheduler.enqueueOnChangeAutoBackup(appContext)
+            }
+        }
     }
 
     fun setDailyAutoBackup(enabled: Boolean) {
+        setBackupSchedule(if (enabled) BackupScheduleFrequency.DAILY else BackupScheduleFrequency.OFF)
+    }
+
+    fun setBackupSchedule(frequency: BackupScheduleFrequency) {
         viewModelScope.launch {
-            repository.prefs.setDailyAutoBackupEnabled(enabled)
-            BackupScheduler.configureDailyAutoBackup(appContext, enabled)
+            repository.prefs.setBackupScheduleFrequency(frequency)
+            BackupScheduler.configureScheduledBackup(appContext, frequency)
+            val nextAt = BackupScheduler.computeNextScheduledTimestamp(frequency)
+            repository.prefs.setNextScheduledBackupAt(nextAt)
+        }
+    }
+
+    fun setBackupRetentionCount(count: Int) {
+        viewModelScope.launch {
+            repository.prefs.setBackupRetentionCount(count)
+        }
+    }
+
+    fun configureBackupEncryption(enabled: Boolean, passphrase: String, hint: String) {
+        viewModelScope.launch {
+            if (enabled) {
+                val cleanPass = passphrase.trim()
+                if (cleanPass.length < 6) {
+                    _uiMessage.value = "Encryption passphrase must be at least 6 characters."
+                    return@launch
+                }
+                repository.setSessionBackupPassphrase(cleanPass)
+                _hasActiveEncryptionPassphrase.value = true
+                repository.prefs.setBackupEncryptionConfig(enabled = true, passphraseHint = hint)
+                _uiMessage.value = "AES-256-GCM backup encryption enabled for upcoming backups."
+            } else {
+                repository.setSessionBackupPassphrase(null)
+                _hasActiveEncryptionPassphrase.value = false
+                repository.prefs.setBackupEncryptionConfig(enabled = false, passphraseHint = "")
+                _uiMessage.value = "Backup encryption disabled."
+            }
+        }
+    }
+
+    fun unlockSessionBackupPassphrase(passphrase: String) {
+        val clean = passphrase.trim()
+        if (clean.length < 6) {
+            _uiMessage.value = "Passphrase must be at least 6 characters."
+            return
+        }
+        repository.setSessionBackupPassphrase(clean)
+        _hasActiveEncryptionPassphrase.value = true
+        _uiMessage.value = "Backup encryption passphrase unlocked for this session."
+    }
+
+    fun runDriveDiagnostics() {
+        viewModelScope.launch {
+            _driveBusy.value = true
+            try {
+                _driveDiagnostics.value = repository.runDriveDiagnostics()
+            } finally {
+                _driveBusy.value = false
+            }
+        }
+    }
+
+    fun dismissDriveDiagnostics() {
+        _driveDiagnostics.value = null
+    }
+
+    fun restoreDefaultBackupSettings(doneMsg: String) {
+        viewModelScope.launch {
+            repository.restoreDefaultBackupSettings()
+            _hasActiveEncryptionPassphrase.value = false
+            _uiMessage.value = doneMsg
         }
     }
 
@@ -1290,8 +1844,9 @@ class MainViewModel(
         viewModelScope.launch {
             val state = prefsState.value
             val jsonPayload = if (format == "JSON") {
-                val snap = repository.buildFullDatabaseSnapshot("USER_EXPORT", state.currentUserId)
-                ExportManager.snapshotToJson(snap)
+                repository.exportFullBackupJsonString(
+                    passphrase = if (state.backupEncryptionEnabled) repository.getSessionBackupPassphrase() else null
+                )
             } else null
 
             val result = ExportManager.writeToUri(appContext, uri) { out ->
@@ -1320,11 +1875,30 @@ class MainViewModel(
     fun restoreFromJsonUri(uri: Uri, successMsg: String) {
         viewModelScope.launch {
             ExportManager.readFromUri(appContext, uri).onSuccess { raw ->
-                ExportManager.jsonToSnapshot(raw).onSuccess { snap ->
-                    repository.restoreFullDatabaseSnapshot(snap)
+                repository.restoreFromArchivePayload(
+                    rawPayload = raw,
+                    passphrase = repository.getSessionBackupPassphrase(),
+                    sourceLabel = "Local Backup File",
+                    allowAdminTables = false
+                ).onSuccess {
                     _sessionUnlocked.value = true
                     _uiMessage.value = successMsg
-                }.onFailure { _uiMessage.value = "Invalid backup JSON" }
+                }.onFailure { err ->
+                    if (err is BackupArchiveException &&
+                        (err.code == "PASSPHRASE_REQUIRED" || err.code == "INVALID_PASSPHRASE")
+                    ) {
+                        _encryptedRestorePrompt.value = EncryptedRestorePrompt(
+                            fileId = "local_uri",
+                            fileName = "Local Backup File",
+                            modifiedTime = null,
+                            email = null,
+                            rawPayload = raw,
+                            errorMessage = if (err.code == "INVALID_PASSPHRASE") err.message else ""
+                        )
+                    } else {
+                        _uiMessage.value = err.localizedMessage ?: "Invalid or corrupted backup file"
+                    }
+                }
             }.onFailure { _uiMessage.value = it.localizedMessage }
         }
     }

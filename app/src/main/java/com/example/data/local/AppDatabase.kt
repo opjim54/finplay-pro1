@@ -82,7 +82,7 @@ class FinanceTypeConverters {
         BroadcastNotificationEntity::class,
         AdminEarningEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(FinanceTypeConverters::class)
@@ -504,6 +504,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `financial_notes` ADD COLUMN `profileId` INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `keep_notes` ADD COLUMN `profileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `task_lists` ADD COLUMN `profileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `task_items` ADD COLUMN `profileId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_keep_notes_user_profile` ON `keep_notes` (`ownerUserId`, `profileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_task_lists_user_profile` ON `task_lists` (`ownerUserId`, `profileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_task_items_user_profile` ON `task_items` (`ownerUserId`, `profileId`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -518,7 +535,9 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()

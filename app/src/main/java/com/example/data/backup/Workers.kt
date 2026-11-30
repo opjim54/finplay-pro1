@@ -15,8 +15,6 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.NotificationEntity
 import com.example.data.local.PreferencesStore
 import com.example.data.local.RecurringFrequency
-import com.example.data.local.TransactionEntity
-import com.example.data.local.TransactionType
 import com.example.domain.NotificationHelper
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -29,76 +27,48 @@ class AutoBackupWorker(
     override suspend fun doWork(): Result {
         val prefs = PreferencesStore(applicationContext)
         val state = prefs.getSnapshot()
-        if (state.connectedGmail.isBlank() && !state.driveAuthorized) {
+        val scheduledActive = state.backupScheduleFrequency != BackupScheduleFrequency.OFF ||
+            state.dailyAutoBackupEnabled
+        if (!state.autoBackupOnNewData && !scheduledActive && !state.pendingCloudSync) {
             return Result.success()
         }
 
-        val db = AppDatabase.getInstance(applicationContext)
-        val snapshot = FullBackupSnapshot(
-            scope = "FULL_DATABASE",
-            ownerUserId = state.currentUserId.takeIf { it > 0L },
-            preferences = state.toBackupPreferences(),
-            users = db.userDao().getAllUsersOnce(),
-            financeProfiles = db.financeProfileDao().getAllOnce(),
-            accounts = db.accountDao().getAllOnce(),
-            categories = db.categoryDao().getAllOnce(),
-            transactions = db.transactionDao().getAllOnce(),
-            budgets = db.budgetDao().getAllOnce(),
-            savingsGoals = db.savingsGoalDao().getAllOnce(),
-            recurringRules = db.recurringRuleDao().getAllOnce(),
-            loansDebts = db.wealthExtrasDao().getAllLoansOnce(),
-            wishlist = db.wealthExtrasDao().getAllWishlistOnce(),
-            investments = db.wealthExtrasDao().getAllInvestmentsOnce(),
-            financialNotes = db.wealthExtrasDao().getAllNotesOnce(),
-            keepNotes = db.keepNoteDao().getAllOnce(),
-            noteVersions = db.noteVersionDao().getAllOnce(),
-            taskLists = db.taskListDao().getAllOnce(),
-            taskItems = db.taskItemDao().getAllOnce(),
-            itemReminders = db.itemReminderDao().getAllOnce(),
-            aiProviders = db.aiProviderDao().getAllOnce(),
-            aiChatMessages = db.aiChatDao().getAllOnce(),
-            quickTodos = db.quickTodoDao().getAllOnce(),
-            notifications = db.notificationDao().getAllOnce(),
-            appConfig = db.appConfigDao().getAllOnce()
-        )
-        val payload = ExportManager.snapshotToJson(snapshot)
-        val driveClient = GoogleDriveClient(applicationContext)
-        return when (
-            val res = driveClient.uploadBackup(
-                jsonContent = payload,
-                interactive = false,
-                activity = null,
-                knownEmail = state.connectedGmail
+        val repo = com.example.data.repository.FinanceRepository(applicationContext)
+        // Always refresh sanitized local device mirror safely offline-first
+        runCatching {
+            val snapshot = repo.buildFullDatabaseSnapshot()
+            val encoded = BackupArchiveCodec.encode(
+                snapshot = snapshot,
+                appVersion = snapshot.appVersion,
+                accountEmail = state.connectedGmail,
+                passphrase = null,
+                isAdminMaster = false
             )
-        ) {
-            is DriveSyncResult.Success -> {
-                val resolvedEmail = res.email ?: state.connectedGmail
-                if (resolvedEmail.isNotBlank()) {
-                    prefs.setDriveConnection(resolvedEmail, authorized = true)
-                }
-                prefs.setDriveBackupStatus(
-                    timestamp = res.timestamp,
-                    status = "Auto-synced to ${resolvedEmail.ifBlank { "Google Drive" }}",
-                    pending = false
+            repo.driveClient.saveLocalMirrorBytes(encoded.archiveBytes)
+        }
+
+        val hasCloudTarget = state.connectedGmail.isNotBlank() ||
+            state.driveAuthorized ||
+            repo.cloudVault.currentFirebaseUid() != null
+        if (!hasCloudTarget) {
+            return Result.success()
+        }
+
+        val isScheduledRun = tags.contains(BackupScheduler.TAG_SCHEDULED_BACKUP)
+        return try {
+            val synced = repo.syncPendingDriveBackupQuietly(
+                forceIfUnchanged = isScheduledRun,
+                postNotifications = true
+            )
+            if (isScheduledRun && state.backupScheduleFrequency != BackupScheduleFrequency.OFF) {
+                prefs.setNextScheduledBackupAt(
+                    BackupScheduler.computeNextScheduledTimestamp(state.backupScheduleFrequency)
                 )
-                Result.success()
             }
-            is DriveSyncResult.NeedsConsent -> {
-                prefs.setDriveBackupStatus(
-                    timestamp = 0L,
-                    status = "Re-authorization needed in Settings",
-                    pending = true
-                )
-                Result.success()
-            }
-            is DriveSyncResult.Error -> {
-                prefs.setDriveBackupStatus(
-                    timestamp = 0L,
-                    status = "Pending sync: ${res.message}",
-                    pending = true
-                )
-                Result.retry()
-            }
+            if (synced) Result.success() else Result.retry()
+        } catch (_: Exception) {
+            NotificationHelper.cancelBackupProgressNotification(applicationContext)
+            Result.retry()
         }
     }
 }
@@ -109,61 +79,14 @@ class RecurringWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        val repo = com.example.data.repository.FinanceRepository(applicationContext)
         val db = AppDatabase.getInstance(applicationContext)
         val prefsStore = PreferencesStore(applicationContext)
         val prefs = prefsStore.getSnapshot()
         val now = System.currentTimeMillis()
-        val dueRules = db.recurringRuleDao().getDueRules(now)
-        var anyNewData = false
 
-        dueRules.forEach { rule ->
-            var next = rule.nextRunAt
-            var created = 0
-            while (next <= now && created < 12) {
-                val tx = TransactionEntity(
-                    ownerUserId = rule.ownerUserId,
-                    profileId = rule.profileId,
-                    type = rule.type,
-                    amount = rule.amount,
-                    categoryId = rule.categoryId,
-                    accountId = rule.accountId,
-                    paymentMethod = rule.paymentMethod,
-                    timestamp = next,
-                    note = "${rule.title} (Auto)",
-                    recurringRuleId = rule.id
-                )
-                db.transactionDao().insert(tx)
-                val delta = if (rule.type == TransactionType.INCOME) rule.amount else -rule.amount
-                db.accountDao().adjustBalance(rule.accountId, delta)
-                next = advanceTimestamp(next, rule.frequency)
-                created++
-            }
-            db.recurringRuleDao().update(rule.copy(nextRunAt = next))
-            if (created > 0) {
-                anyNewData = true
-                if (prefs.notificationsEnabled && prefs.billRemindersEnabled) {
-                    val isBn = prefs.language == com.example.i18n.AppLanguage.BANGLA
-                    val title = if (isBn) "রিকারিং / বিল লেনদেন সম্পন্ন" else "Recurring Entry Posted"
-                    val message = if (isBn) "${rule.title}: $created টি স্বয়ংক্রিয় এন্ট্রি যুক্ত হয়েছে।"
-                    else "${rule.title}: $created automatic entry posted."
-                    db.notificationDao().insert(
-                        NotificationEntity(
-                            ownerUserId = rule.ownerUserId,
-                            type = "RECURRING",
-                            title = title,
-                            message = message
-                        )
-                    )
-                    NotificationHelper.postSystemNotification(
-                        applicationContext,
-                        NotificationHelper.CHANNEL_REMINDERS,
-                        (rule.id + 5000).toInt(),
-                        title,
-                        message
-                    )
-                }
-            }
-        }
+        // Delegate to repository's atomic, mutex-guarded transactional recurring processor
+        val processedCount = repo.processDueRecurringRules()
 
         if (prefs.notificationsEnabled && prefs.currentUserId > 0L) {
             val isBn = prefs.language == com.example.i18n.AppLanguage.BANGLA
@@ -235,7 +158,7 @@ class RecurringWorker(
 
         com.example.domain.ReminderScheduler.evaluateDueRemindersNow(applicationContext)
 
-        if (anyNewData && prefs.autoBackupOnNewData && (prefs.connectedGmail.isNotBlank() || prefs.driveAuthorized)) {
+        if (processedCount > 0 && prefs.autoBackupOnNewData) {
             BackupScheduler.enqueueOnChangeAutoBackup(applicationContext)
         }
         return Result.success()
@@ -257,15 +180,17 @@ class RecurringWorker(
 
 object BackupScheduler {
     private const val WORK_ON_CHANGE_DRIVE = "smart_finance_drive_auto_backup"
-    private const val WORK_DAILY_DRIVE = "smart_finance_daily_drive_backup"
+    private const val WORK_SCHEDULED_DRIVE = "smart_finance_daily_drive_backup"
     private const val WORK_RECURRING = "smart_finance_recurring_processor"
+    const val TAG_SCHEDULED_BACKUP = "finplay_scheduled_drive_backup"
+    private const val ON_CHANGE_DEBOUNCE_SECONDS = 10L
 
     fun enqueueOnChangeAutoBackup(context: Context) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<AutoBackupWorker>()
-            .setInitialDelay(2, TimeUnit.SECONDS)
+            .setInitialDelay(ON_CHANGE_DEBOUNCE_SECONDS, TimeUnit.SECONDS)
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -276,24 +201,48 @@ object BackupScheduler {
         )
     }
 
-    fun configureDailyAutoBackup(context: Context, enabled: Boolean) {
+    fun configureScheduledBackup(context: Context, frequency: BackupScheduleFrequency) {
         val wm = WorkManager.getInstance(context)
-        if (!enabled) {
-            wm.cancelUniqueWork(WORK_DAILY_DRIVE)
+        if (frequency == BackupScheduleFrequency.OFF) {
+            wm.cancelUniqueWork(WORK_SCHEDULED_DRIVE)
             return
+        }
+        val intervalHours = when (frequency) {
+            BackupScheduleFrequency.DAILY -> 24L
+            BackupScheduleFrequency.WEEKLY -> 168L
+            BackupScheduleFrequency.OFF -> return
         }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(24, TimeUnit.HOURS)
+        val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(intervalHours, TimeUnit.HOURS)
+            .addTag(TAG_SCHEDULED_BACKUP)
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         wm.enqueueUniquePeriodicWork(
-            WORK_DAILY_DRIVE,
-            ExistingPeriodicWorkPolicy.KEEP,
+            WORK_SCHEDULED_DRIVE,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
+    }
+
+    fun configureDailyAutoBackup(context: Context, enabled: Boolean) {
+        configureScheduledBackup(
+            context = context,
+            frequency = if (enabled) BackupScheduleFrequency.DAILY else BackupScheduleFrequency.OFF
+        )
+    }
+
+    fun computeNextScheduledTimestamp(
+        frequency: BackupScheduleFrequency,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        return when (frequency) {
+            BackupScheduleFrequency.OFF -> 0L
+            BackupScheduleFrequency.DAILY -> nowMillis + 24L * 60L * 60L * 1000L
+            BackupScheduleFrequency.WEEKLY -> nowMillis + 7L * 24L * 60L * 60L * 1000L
+        }
     }
 
     fun ensureRecurringWorker(context: Context) {

@@ -1,11 +1,14 @@
 package com.example.ui.viewmodel
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.backup.DriveAuthState
 import com.example.data.backup.DriveSyncResult
 import com.example.data.backup.ExportManager
 import com.example.data.backup.GoogleAccountSignInOutcome
@@ -23,9 +26,25 @@ import com.example.data.local.TournamentTierConfigEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.UserEntity
 import com.example.data.repository.FinanceRepository
+import com.example.data.repository.VoiceProviderRepository
 import com.example.domain.games.PlayPaymentConfig
+import com.example.domain.voice.VoiceMonthlyUsageRecord
+import com.example.domain.voice.VoiceProviderConfig
+import com.example.domain.voice.VoiceProviderStatus
+import com.example.payment.piprapay.PipraPayApiClient
+import com.example.payment.piprapay.PipraPayConfigRepository
+import com.example.payment.piprapay.PipraPayConnectionTestResult
+import com.example.payment.piprapay.PipraPayDefaults
+import com.example.payment.piprapay.PipraPayGlobalConfig
 import com.example.security.SecurityAuditReport
 import com.example.security.SecurityShield
+import com.example.update.AppUpdateManager
+import com.example.update.GlobalUpdateConfig
+import com.example.update.GlobalUpdateConfigRepository
+import com.example.update.InstalledAppVersion
+import com.example.update.UpdateConfigHistoryEntry
+import com.example.update.UpdateVersionComparator
+import com.example.update.VersionUrlDiagnosticResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +60,41 @@ class AdminViewModel(
 
     private val multiplayerRepo = FirestoreMultiplayerRepository(appContext)
     private val cloudTournamentRepo = FirestoreTournamentRepository(appContext)
+    private val voiceProviderRepo = VoiceProviderRepository(appContext)
+    private val globalUpdateConfigRepo = GlobalUpdateConfigRepository(appContext)
+    private val pipraPayRepo = PipraPayConfigRepository(appContext)
+    private val pipraPayApi = PipraPayApiClient()
+
+    val isPipraPayApiKeyConfigured: Boolean = pipraPayApi.isApiKeyConfigured()
+
+    val pipraPayConfig: StateFlow<PipraPayGlobalConfig> = pipraPayRepo.observeGlobalConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), pipraPayRepo.loadLocalFallbackConfig())
+
+    private val _pipraPayBusy = MutableStateFlow(false)
+    val pipraPayBusy: StateFlow<Boolean> = _pipraPayBusy.asStateFlow()
+
+    private val _pipraPayTestResult = MutableStateFlow<PipraPayConnectionTestResult?>(null)
+    val pipraPayTestResult: StateFlow<PipraPayConnectionTestResult?> = _pipraPayTestResult.asStateFlow()
+
+    val voiceProviders: StateFlow<List<VoiceProviderConfig>> = voiceProviderRepo.providers
+    val voiceMonthlyHistory: StateFlow<List<VoiceMonthlyUsageRecord>> = voiceProviderRepo.monthlyHistory
+
+    val installedAppVersion: InstalledAppVersion = UpdateVersionComparator.readInstalledAppVersion(appContext)
+
+    val globalUpdateConfig: StateFlow<GlobalUpdateConfig> = globalUpdateConfigRepo.observeGlobalConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlobalUpdateConfig())
+
+    private val _updateConfigHistory = MutableStateFlow<List<UpdateConfigHistoryEntry>>(emptyList())
+    val updateConfigHistory: StateFlow<List<UpdateConfigHistoryEntry>> = _updateConfigHistory.asStateFlow()
+
+    private val _updateConfigBusy = MutableStateFlow(false)
+    val updateConfigBusy: StateFlow<Boolean> = _updateConfigBusy.asStateFlow()
+
+    private val _updateDiagnosticResult = MutableStateFlow<VersionUrlDiagnosticResult?>(null)
+    val updateDiagnosticResult: StateFlow<VersionUrlDiagnosticResult?> = _updateDiagnosticResult.asStateFlow()
+
+    private val _adminFirebaseEmail = MutableStateFlow(globalUpdateConfigRepo.currentAdminEmail())
+    val adminFirebaseEmail: StateFlow<String?> = _adminFirebaseEmail.asStateFlow()
 
     val allUsers: StateFlow<List<UserEntity>> = repository.adminObserveAllUsers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -90,16 +144,34 @@ class AdminViewModel(
         .map { list -> list.firstOrNull { it.key == "admin_master_drive_last_status" }?.value.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    val isDefaultAdminRotated: StateFlow<Boolean> = appConfigs
+        .map { list ->
+            list.firstOrNull { it.key == "secret_admin_rotated" }?.value == "true" ||
+                list.firstOrNull { it.key == "admin_key_rotated" }?.value == "true"
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val adminBiometricLockEnabled: StateFlow<Boolean> = appConfigs
+        .map { list -> list.firstOrNull { it.key == "admin_biometric_lock_enabled" }?.value == "true" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     // Opt-in FLAG_SECURE (defaults to false so Streaming Emulators / screen-mirrored sessions render Admin Panel cleanly;
     // Admin can toggle ON anytime inside System -> Security Shield on physical devices).
     private val _screenShieldEnabled = MutableStateFlow(false)
     val screenShieldEnabled: StateFlow<Boolean> = _screenShieldEnabled.asStateFlow()
 
-    private val _securityAudit = MutableStateFlow(SecurityShield.runIntegrityAudit(screenShieldEnabled = false))
+    private val _securityAudit = MutableStateFlow(
+        SecurityShield.runIntegrityAudit(screenShieldEnabled = false, context = appContext)
+    )
     val securityAudit: StateFlow<SecurityAuditReport> = _securityAudit.asStateFlow()
 
     private val _isDriveBusy = MutableStateFlow(false)
     val isDriveBusy: StateFlow<Boolean> = _isDriveBusy.asStateFlow()
+
+    private val _pendingDriveConsent = MutableStateFlow<PendingIntent?>(null)
+    val pendingDriveConsent: StateFlow<PendingIntent?> = _pendingDriveConsent.asStateFlow()
+
+    private val _pendingAdminDriveEmail = MutableStateFlow<String?>(null)
 
     private val _adminMessage = MutableStateFlow<String?>(null)
     val adminMessage: StateFlow<String?> = _adminMessage.asStateFlow()
@@ -107,8 +179,270 @@ class AdminViewModel(
     init {
         viewModelScope.launch {
             repository.playWalletRepo.ensureDefaultGameConfigs()
-            _securityAudit.value = SecurityShield.runIntegrityAudit(_screenShieldEnabled.value)
+            refreshSecurityAudit()
+            voiceProviderRepo.startRealtimeSync()
+            voiceProviderRepo.ensureCloudSeeded()
+            _adminFirebaseEmail.value = globalUpdateConfigRepo.currentAdminEmail()
+            if (globalUpdateConfigRepo.isFirebaseAuthenticated()) {
+                startObservingUpdateHistory()
+            }
         }
+        viewModelScope.launch {
+            appConfigs.collect { list ->
+                val rotated = list.firstOrNull { it.key == "secret_admin_rotated" }?.value == "true" ||
+                    list.firstOrNull { it.key == "admin_key_rotated" }?.value == "true"
+                val bioEnabled = list.firstOrNull { it.key == "admin_biometric_lock_enabled" }?.value == "true"
+                _securityAudit.value = SecurityShield.runIntegrityAudit(
+                    screenShieldEnabled = _screenShieldEnabled.value,
+                    context = appContext,
+                    isDefaultAdminRotated = rotated,
+                    adminBiometricLockEnabled = bioEnabled
+                )
+            }
+        }
+    }
+
+    private var updateHistoryJob: kotlinx.coroutines.Job? = null
+
+    private fun startObservingUpdateHistory() {
+        updateHistoryJob?.cancel()
+        updateHistoryJob = viewModelScope.launch {
+            globalUpdateConfigRepo.observeConfigHistory().collect { entries ->
+                _updateConfigHistory.value = entries
+            }
+        }
+    }
+
+    fun signInAdminGoogleForCloud(activity: Activity) {
+        viewModelScope.launch {
+            _updateConfigBusy.value = true
+            try {
+                when (val outcome = repository.driveClient.signInWithGoogleAccount(activity)) {
+                    is GoogleAccountSignInOutcome.Success -> {
+                        _adminFirebaseEmail.value = globalUpdateConfigRepo.currentAdminEmail() ?: outcome.email
+                        startObservingUpdateHistory()
+                        voiceProviderRepo.startRealtimeSync()
+                        _adminMessage.value = "Admin Google session verified (${_adminFirebaseEmail.value})"
+                    }
+                    is GoogleAccountSignInOutcome.Cancelled -> {
+                        _adminMessage.value = "Admin Google sign-in cancelled"
+                    }
+                    is GoogleAccountSignInOutcome.NoAccount -> {
+                        _adminMessage.value = outcome.message
+                    }
+                    is GoogleAccountSignInOutcome.Error -> {
+                        _adminMessage.value = outcome.message
+                    }
+                }
+            } finally {
+                _updateConfigBusy.value = false
+            }
+        }
+    }
+
+    fun saveGlobalUpdateUrls(apkDownloadUrl: String, versionCheckUrl: String) {
+        viewModelScope.launch {
+            _updateConfigBusy.value = true
+            try {
+                _adminFirebaseEmail.value = globalUpdateConfigRepo.currentAdminEmail()
+                globalUpdateConfigRepo.saveGlobalConfig(
+                    apkDownloadUrl = apkDownloadUrl,
+                    versionCheckUrl = versionCheckUrl
+                ).onSuccess { saved ->
+                    _adminMessage.value = "Global Update URLs published (Rev #${saved.configVersion}) — active for all users!"
+                    startObservingUpdateHistory()
+                }.onFailure { err ->
+                    _adminMessage.value = err.message ?: "Failed to save Global Update URLs"
+                }
+            } finally {
+                _updateConfigBusy.value = false
+            }
+        }
+    }
+
+    fun refreshGlobalUpdateConfig() {
+        viewModelScope.launch {
+            _updateConfigBusy.value = true
+            try {
+                _adminFirebaseEmail.value = globalUpdateConfigRepo.currentAdminEmail()
+                val latest = globalUpdateConfigRepo.fetchLatestGlobalConfig(forceServer = true)
+                if (globalUpdateConfigRepo.isFirebaseAuthenticated()) {
+                    startObservingUpdateHistory()
+                }
+                _adminMessage.value = "Loaded global update config (${latest.source.name})"
+            } finally {
+                _updateConfigBusy.value = false
+            }
+        }
+    }
+
+    fun testUpdateVersionUrl(versionCheckUrl: String, apkDownloadUrl: String) {
+        viewModelScope.launch {
+            _updateConfigBusy.value = true
+            try {
+                val res = AppUpdateManager.getInstance(appContext).testVersionCheckUrl(
+                    candidateVersionUrl = versionCheckUrl,
+                    candidateApkUrl = apkDownloadUrl
+                )
+                _updateDiagnosticResult.value = res
+                _adminMessage.value = if (res.success) "Version JSON verified successfully" else res.summary
+            } finally {
+                _updateConfigBusy.value = false
+            }
+        }
+    }
+
+    fun savePipraPayGlobalConfig(
+        autoDepositEnabled: Boolean,
+        baseUrl: String,
+        currency: String = PipraPayDefaults.DEFAULT_CURRENCY
+    ) {
+        viewModelScope.launch {
+            _pipraPayBusy.value = true
+            try {
+                _adminFirebaseEmail.value = globalUpdateConfigRepo.currentAdminEmail()
+                pipraPayRepo.saveGlobalConfig(
+                    autoDepositEnabled = autoDepositEnabled,
+                    rawBaseUrl = baseUrl,
+                    currency = currency
+                ).onSuccess { saved ->
+                    val modeLabel = if (saved.autoDepositEnabled) "AUTO DEPOSIT (PipraPay)" else "MANUAL APPROVAL"
+                    _adminMessage.value = "Global payment mode updated to $modeLabel (${saved.baseUrl})"
+                }.onFailure { err ->
+                    _adminMessage.value = err.message ?: "Failed to publish PipraPay global settings"
+                }
+            } finally {
+                _pipraPayBusy.value = false
+            }
+        }
+    }
+
+    fun testPipraPayConnection(baseUrl: String) {
+        viewModelScope.launch {
+            _pipraPayBusy.value = true
+            try {
+                val result = pipraPayApi.testGatewayConnection(baseUrl)
+                _pipraPayTestResult.value = result
+                _adminMessage.value = if (result.success) "PipraPay gateway connection verified!" else result.summary
+            } finally {
+                _pipraPayBusy.value = false
+            }
+        }
+    }
+
+    fun refundPipraPayDeposit(request: PlayWalletRequestEntity) {
+        val ppId = request.transactionId.removePrefix("PP:").trim()
+        if (ppId.isBlank()) {
+            _adminMessage.value = "Invalid PipraPay transaction ID for refund."
+            return
+        }
+        viewModelScope.launch {
+            _pipraPayBusy.value = true
+            try {
+                val baseUrl = pipraPayConfig.value.baseUrl
+                pipraPayApi.refundPayment(baseUrl, ppId)
+                    .onSuccess { res ->
+                        if (res.refunded) {
+                            repository.playWalletRepo.adminMarkPipraPayDepositRefunded(
+                                requestId = request.id,
+                                refundNote = res.message
+                            ).onSuccess {
+                                _adminMessage.value = "PipraPay refund completed for $ppId (৳${request.amount.toInt()})"
+                            }.onFailure { err ->
+                                _adminMessage.value = "Gateway refunded $ppId, local ledger update note: ${err.message}"
+                            }
+                        } else {
+                            _adminMessage.value = res.message
+                        }
+                    }
+                    .onFailure { err ->
+                        _adminMessage.value = err.message ?: "PipraPay refund request failed."
+                    }
+            } finally {
+                _pipraPayBusy.value = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        voiceProviderRepo.stopRealtimeSync()
+        super.onCleared()
+    }
+
+    fun addOrUpdateVoiceProvider(
+        accountName: String,
+        appId: String,
+        secretKeyName: String,
+        monthlyThresholdMinutes: Double,
+        safetyMarginPercent: Double,
+        priority: Int,
+        status: VoiceProviderStatus,
+        existingProviderId: String? = null
+    ) {
+        viewModelScope.launch {
+            voiceProviderRepo.addOrUpdateProvider(
+                accountName = accountName,
+                appId = appId,
+                secretKeyName = secretKeyName,
+                monthlyThresholdMinutes = monthlyThresholdMinutes,
+                safetyMarginPercent = safetyMarginPercent,
+                priority = priority,
+                status = status,
+                existingProviderId = existingProviderId
+            ).onSuccess { saved ->
+                _adminMessage.value = "Saved ${saved.accountName}. Set its certificate via: firebase functions:secrets:set ${saved.secretKeyName}"
+            }.onFailure { err ->
+                _adminMessage.value = err.message ?: "Failed to save Agora voice provider"
+            }
+        }
+    }
+
+    fun updateVoiceProviderStatus(providerId: String, status: VoiceProviderStatus) {
+        viewModelScope.launch {
+            voiceProviderRepo.updateProviderStatus(providerId, status)
+                .onSuccess { _adminMessage.value = "Voice provider status updated to ${status.name}" }
+                .onFailure { _adminMessage.value = it.message ?: "Failed to update provider status" }
+        }
+    }
+
+    fun reconcileVoiceProviderUsage(
+        providerId: String,
+        verifiedMinutes: Double,
+        monthlyThresholdMinutes: Double,
+        safetyMarginPercent: Double
+    ) {
+        viewModelScope.launch {
+            voiceProviderRepo.reconcileProviderUsage(
+                providerId = providerId,
+                verifiedMinutes = verifiedMinutes,
+                monthlyThresholdMinutes = monthlyThresholdMinutes,
+                safetyMarginPercent = safetyMarginPercent
+            ).onSuccess { updated ->
+                _adminMessage.value = "Reconciled ${updated.accountName}: ${updated.monthlyParticipantMinutes.toInt()}m used (cutoff ${updated.effectiveLimitMinutes.toInt()}m)"
+            }.onFailure {
+                _adminMessage.value = it.message ?: "Failed to reconcile voice usage"
+            }
+        }
+    }
+
+    fun deleteVoiceProvider(providerId: String) {
+        viewModelScope.launch {
+            voiceProviderRepo.deleteProvider(providerId)
+                .onSuccess { _adminMessage.value = "Removed Agora voice provider" }
+                .onFailure { _adminMessage.value = it.message ?: "Failed to remove provider" }
+        }
+    }
+
+    fun syncVoiceProvidersCloudNow() {
+        viewModelScope.launch {
+            voiceProviderRepo.startRealtimeSync()
+            voiceProviderRepo.ensureCloudSeeded()
+            _adminMessage.value = "Synced WarLand Agora voice providers with Firebase"
+        }
+    }
+
+    fun postAdminNotice(msg: String) {
+        _adminMessage.value = msg
     }
 
     fun clearMessage() {
@@ -117,12 +451,29 @@ class AdminViewModel(
 
     fun toggleScreenShield(enabled: Boolean) {
         _screenShieldEnabled.value = enabled
-        _securityAudit.value = SecurityShield.runIntegrityAudit(enabled)
+        refreshSecurityAudit()
         _adminMessage.value = if (enabled) "Screen-Capture Shield (FLAG_SECURE) Enabled" else "Screen-Capture Shield Disabled"
     }
 
+    fun toggleAdminBiometricLock(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.adminSetConfig("admin_biometric_lock_enabled", if (enabled) "true" else "false")
+            refreshSecurityAudit()
+            _adminMessage.value = if (enabled) {
+                "Admin Biometric Lock ENABLED (Fingerprint/Face required on entry)"
+            } else {
+                "Admin Biometric Lock disabled"
+            }
+        }
+    }
+
     fun refreshSecurityAudit() {
-        _securityAudit.value = SecurityShield.runIntegrityAudit(_screenShieldEnabled.value)
+        _securityAudit.value = SecurityShield.runIntegrityAudit(
+            screenShieldEnabled = _screenShieldEnabled.value,
+            context = appContext,
+            isDefaultAdminRotated = isDefaultAdminRotated.value,
+            adminBiometricLockEnabled = adminBiometricLockEnabled.value
+        )
     }
 
     fun toggleAdminAutoDriveSync(enabled: Boolean) {
@@ -136,6 +487,49 @@ class AdminViewModel(
         }
     }
 
+    fun clearPendingDriveConsent() {
+        _pendingDriveConsent.value = null
+    }
+
+    fun onAdminDriveConsentCancelled() {
+        _pendingDriveConsent.value = null
+        _isDriveBusy.value = false
+        _adminMessage.value = "Admin Google Drive OAuth permission was cancelled."
+    }
+
+    fun onAdminDriveAuthorizationResult(activity: Activity, data: Intent?) {
+        viewModelScope.launch {
+            _pendingDriveConsent.value = null
+            _isDriveBusy.value = true
+            try {
+                val fallbackEmail = _pendingAdminDriveEmail.value ?: adminDriveEmail.value.takeIf { it.isNotBlank() }
+                when (
+                    val auth = repository.driveClient.handleAuthorizationIntentResult(
+                        data = data,
+                        activity = activity,
+                        knownEmail = fallbackEmail
+                    )
+                ) {
+                    is DriveAuthState.Authorized -> {
+                        val resolved = auth.email ?: fallbackEmail.orEmpty()
+                        repository.prefs.setDriveConnection(resolved, authorized = true)
+                        repository.recordAdminDriveSyncStatus(resolved, "Authorized Admin Drive ($resolved) — syncing...")
+                        val syncRes = repository.triggerAdminMasterDriveAutoSync(interactive = true, activity = activity)
+                        _adminMessage.value = when (syncRes) {
+                            is DriveSyncResult.Success -> "Admin Drive Connected ($resolved) & Full Database Saved!"
+                            is DriveSyncResult.Error -> "Authorized ($resolved): ${syncRes.message}"
+                            else -> "Admin Drive authorized ($resolved)"
+                        }
+                    }
+                    is DriveAuthState.NeedsConsent -> _pendingDriveConsent.value = auth.pendingIntent
+                    is DriveAuthState.Error -> _adminMessage.value = auth.message
+                }
+            } finally {
+                _isDriveBusy.value = false
+            }
+        }
+    }
+
     fun connectAdminGoogleDrive(activity: Activity) {
         viewModelScope.launch {
             _isDriveBusy.value = true
@@ -143,13 +537,30 @@ class AdminViewModel(
                 when (val outcome = repository.driveClient.signInWithGoogleAccount(activity)) {
                     is GoogleAccountSignInOutcome.Success -> {
                         val email = outcome.email
-                        repository.prefs.setDriveConnection(email, authorized = true)
-                        repository.recordAdminDriveSyncStatus(email, "Connected Admin Drive ($email) — syncing database...")
-                        val syncRes = repository.triggerAdminMasterDriveAutoSync(interactive = true, activity = activity)
-                        _adminMessage.value = when (syncRes) {
-                            is DriveSyncResult.Success -> "Admin Drive Connected ($email) & Full Database Auto-Saved!"
-                            is DriveSyncResult.Error -> "Connected ($email). ${syncRes.message}"
-                            else -> "Admin Drive connected ($email)"
+                        _pendingAdminDriveEmail.value = email
+                        repository.prefs.setDriveConnection(email, authorized = false)
+                        repository.recordAdminDriveSyncStatus(email, "Authorizing Admin Drive ($email)...")
+                        when (val auth = repository.driveClient.authorizeDrive(activity = activity, knownEmail = email, forceRefresh = true)) {
+                            is DriveAuthState.Authorized -> {
+                                val resolved = auth.email ?: email
+                                repository.prefs.setDriveConnection(resolved, authorized = true)
+                                val syncRes = repository.triggerAdminMasterDriveAutoSync(interactive = true, activity = activity)
+                                _adminMessage.value = when (syncRes) {
+                                    is DriveSyncResult.Success -> "Admin Drive Connected ($resolved) & Full Database Auto-Saved!"
+                                    is DriveSyncResult.NeedsConsent -> {
+                                        _pendingDriveConsent.value = syncRes.pendingIntent
+                                        "Approve Google Drive access to complete Admin sync."
+                                    }
+                                    is DriveSyncResult.Error -> "Connected ($resolved). ${syncRes.message}"
+                                    else -> "Admin Drive connected ($resolved)"
+                                }
+                            }
+                            is DriveAuthState.NeedsConsent -> {
+                                _pendingDriveConsent.value = auth.pendingIntent
+                            }
+                            is DriveAuthState.Error -> {
+                                _adminMessage.value = auth.message
+                            }
                         }
                     }
                     is GoogleAccountSignInOutcome.Cancelled -> {
@@ -173,10 +584,20 @@ class AdminViewModel(
             _isDriveBusy.value = true
             try {
                 val res = repository.triggerAdminMasterDriveAutoSync(interactive = true, activity = activity)
-                _adminMessage.value = when (res) {
-                    is DriveSyncResult.Success -> "All Users Database Saved & Rewritten (${res.channelLabel})"
-                    is DriveSyncResult.Error -> res.message
-                    else -> "Connect an Admin Google account first to sync Drive"
+                when (res) {
+                    is DriveSyncResult.Success -> {
+                        _adminMessage.value = "All Users Database Saved (${res.channelLabel})"
+                    }
+                    is DriveSyncResult.NeedsConsent -> {
+                        _pendingAdminDriveEmail.value = res.email
+                        _pendingDriveConsent.value = res.pendingIntent
+                    }
+                    is DriveSyncResult.Error -> {
+                        _adminMessage.value = res.message
+                    }
+                    null -> {
+                        _adminMessage.value = "Connect an Admin Google account first to sync Drive"
+                    }
                 }
             } finally {
                 _isDriveBusy.value = false
@@ -186,9 +607,8 @@ class AdminViewModel(
 
     fun addUser(username: String, password: String, displayName: String, existsMsg: String, addedMsg: String) {
         viewModelScope.launch {
-            repository.registerUser(username, password, displayName, "Admin created", "admin")
+            repository.adminCreateUser(username, password, displayName, "Admin created", "admin")
                 .onSuccess {
-                    repository.prefs.setSession(userId = -1L, remember = false, isAdmin = true)
                     _adminMessage.value = addedMsg
                 }
                 .onFailure { _adminMessage.value = existsMsg }
@@ -244,7 +664,10 @@ class AdminViewModel(
     }
 
     fun updateConfig(key: String, value: String) {
-        viewModelScope.launch { repository.adminSetConfig(key, value) }
+        viewModelScope.launch {
+            repository.adminSetConfig(key, value)
+            launch { repository.triggerAdminMasterDriveAutoSync() }
+        }
     }
 
     fun updateSecretAdminCredentials(newUsername: String, newPassword: String) {
@@ -283,7 +706,10 @@ class AdminViewModel(
     fun rejectDepositRequest(requestId: Long, note: String = "Rejected by Admin") {
         viewModelScope.launch {
             repository.playWalletRepo.adminRejectDeposit(requestId, note)
-                .onSuccess { _adminMessage.value = "Deposit request rejected" }
+                .onSuccess {
+                    launch { repository.triggerAdminMasterDriveAutoSync() }
+                    _adminMessage.value = "Deposit request rejected & auto-saved"
+                }
                 .onFailure { _adminMessage.value = it.message ?: "Failed to reject deposit" }
         }
     }
@@ -321,7 +747,10 @@ class AdminViewModel(
     fun saveTournamentTier(tier: TournamentTierConfigEntity) {
         viewModelScope.launch {
             repository.playWalletRepo.adminSaveTournamentTier(tier)
-                .onSuccess { _adminMessage.value = "${tier.gameId} tier (${tier.tierLabel}) saved" }
+                .onSuccess {
+                    launch { repository.triggerAdminMasterDriveAutoSync() }
+                    _adminMessage.value = "${tier.gameId} tier (${tier.tierLabel}) saved & auto-synced"
+                }
                 .onFailure { _adminMessage.value = it.message ?: "Failed to save tier" }
         }
     }
@@ -329,13 +758,15 @@ class AdminViewModel(
     fun deleteTournamentTier(tierId: Long) {
         viewModelScope.launch {
             repository.playWalletRepo.adminDeleteTournamentTier(tierId)
-            _adminMessage.value = "Tournament entry tier deleted"
+            launch { repository.triggerAdminMasterDriveAutoSync() }
+            _adminMessage.value = "Tournament entry tier deleted & auto-synced"
         }
     }
 
     fun saveGameBotConfig(config: GameBotConfigEntity) {
         viewModelScope.launch {
             repository.playWalletRepo.adminSaveGameBotConfig(config)
+            launch { repository.triggerAdminMasterDriveAutoSync() }
             _adminMessage.value = "${config.gameId} Bot Accuracy (${config.botAccuracyPercent}%) & Seats (${config.maxConcurrentSeats}) saved"
         }
     }
@@ -361,6 +792,7 @@ class AdminViewModel(
             repository.playWalletRepo.adminUpdateExternalTournament(tournament)
                 .onSuccess {
                     val cloudRes = cloudTournamentRepo.upsertCloudTournament(tournament)
+                    launch { repository.triggerAdminMasterDriveAutoSync() }
                     _adminMessage.value = if (cloudRes.isSuccess) {
                         "Tournament updated & synced LIVE to Firestore Hub"
                     } else {
@@ -423,6 +855,7 @@ class AdminViewModel(
                     FirestoreTournamentRepository.stableDocIdForLocal(tournamentId)
                 )
             }
+            launch { repository.triggerAdminMasterDriveAutoSync() }
             _adminMessage.value = "Tournament deleted from local & Firestore Hub"
         }
     }
@@ -479,11 +912,17 @@ class AdminViewModel(
     fun restoreEntireDatabase(uri: Uri, doneMsg: String) {
         viewModelScope.launch {
             ExportManager.readFromUri(appContext, uri).onSuccess { raw ->
-                ExportManager.jsonToSnapshot(raw).onSuccess { snap ->
-                    repository.restoreFullDatabaseSnapshot(snap)
+                repository.restoreFromArchivePayload(
+                    rawPayload = raw,
+                    passphrase = null,
+                    sourceLabel = "Admin Backup File",
+                    allowAdminTables = true
+                ).onSuccess {
                     repository.prefs.setSession(-1L, remember = false, isAdmin = true)
                     _adminMessage.value = doneMsg
-                }.onFailure { _adminMessage.value = "Invalid JSON backup" }
+                }.onFailure { err ->
+                    _adminMessage.value = err.localizedMessage ?: "Invalid backup archive"
+                }
             }
         }
     }

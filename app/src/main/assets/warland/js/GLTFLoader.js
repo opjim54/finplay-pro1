@@ -1740,7 +1740,8 @@
 			this.nodeNamesUsed = {}; // Use an THREE.ImageBitmapLoader if imageBitmaps are supported. Moves much of the
 			// expensive work of uploading a texture to the GPU off the main thread.
 
-			if ( typeof createImageBitmap !== 'undefined' && /Firefox/.test( navigator.userAgent ) === false ) {
+			const isAndroidWebView = typeof navigator !== 'undefined' && (/Android|wv/i.test( navigator.userAgent || '' ) || typeof window !== 'undefined' && !!window.AndroidBridge);
+			if ( !isAndroidWebView && typeof createImageBitmap !== 'undefined' && /Firefox/.test( navigator.userAgent ) === false ) {
 
 				this.textureLoader = new THREE.ImageBitmapLoader( this.options.manager );
 
@@ -2342,9 +2343,9 @@
 				}
 
 				texture.flipY = false;
-				if ( textureDef.name ) texture.name = textureDef.name; // When there is definitely no alpha channel in the texture, set THREE.RGBFormat to save space.
+				if ( textureDef.name ) texture.name = textureDef.name; // Preserve RGBAFormat on CanvasTexture/WebGL2 to prevent GL_RGB upload errors on mobile GPUs
 
-				if ( ! hasAlpha ) texture.format = THREE.RGBFormat;
+				if ( ! hasAlpha && ! texture.isCanvasTexture ) texture.format = THREE.RGBFormat;
 				const samplers = json.samplers || {};
 				const sampler = samplers[ textureDef.sampler ] || {};
 				texture.magFilter = WEBGL_FILTERS[ sampler.magFilter ] || THREE.LinearFilter;

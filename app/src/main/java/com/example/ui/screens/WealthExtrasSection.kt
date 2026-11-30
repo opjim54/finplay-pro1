@@ -356,6 +356,7 @@ fun WishlistSection(
 @Composable
 fun FinancialNotesSection(
     userId: Long,
+    profileId: Long = 1L,
     notes: List<FinancialNoteEntity>,
     onSave: (FinancialNoteEntity) -> Unit,
     onDelete: (Long) -> Unit
@@ -413,7 +414,14 @@ fun FinancialNotesSection(
             confirmButton = {
                 Button(onClick = {
                     if (title.isNotBlank()) {
-                        onSave(FinancialNoteEntity(ownerUserId = userId, title = title.trim(), body = body.trim()))
+                        onSave(
+                            FinancialNoteEntity(
+                                ownerUserId = userId,
+                                profileId = profileId,
+                                title = title.trim(),
+                                body = body.trim()
+                            )
+                        )
                         showForm = false
                     }
                 }) { Text(strings.save) }

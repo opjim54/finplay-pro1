@@ -50,7 +50,7 @@ object TelegramAlertService {
         val token = BuildConfig.TELEGRAM_BOT_TOKEN.trim()
         val chatId = BuildConfig.TELEGRAM_CHAT_ID.trim()
         if (!isConfigured()) {
-            Log.w(TAG, "Telegram withdrawal alert skipped: configure TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID in AI Studio Secrets panel.")
+            Log.d(TAG, "Telegram withdrawal alert skipped: configure TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID in AI Studio Secrets panel.")
             return@withContext Result.failure(IllegalStateException("TELEGRAM_NOT_CONFIGURED"))
         }
 

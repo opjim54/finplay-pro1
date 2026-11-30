@@ -26,6 +26,23 @@ import com.example.data.local.WishlistEntity
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class BackupScheduleFrequency {
+    OFF,
+    DAILY,
+    WEEKLY;
+
+    companion object {
+        fun fromName(raw: String?, legacyDailyFallback: Boolean = true): BackupScheduleFrequency {
+            if (raw.isNullOrBlank()) {
+                return if (legacyDailyFallback) DAILY else OFF
+            }
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: if (legacyDailyFallback) DAILY else OFF
+        }
+    }
+}
+
+@Serializable
 data class BackupPreferencesSnapshot(
     val languageCode: String = "bn",
     val themeMode: String = "SYSTEM",
@@ -34,6 +51,8 @@ data class BackupPreferencesSnapshot(
     val connectedGmail: String = "",
     val autoBackupOnNewData: Boolean = true,
     val dailyAutoBackupEnabled: Boolean = true,
+    val backupScheduleFrequency: String = BackupScheduleFrequency.DAILY.name,
+    val backupRetentionCount: Int = 10,
     val notificationsEnabled: Boolean = true,
     val budgetWarningsEnabled: Boolean = true,
     val savingsRemindersEnabled: Boolean = true,
@@ -49,7 +68,9 @@ fun UserPreferencesState.toBackupPreferences(): BackupPreferencesSnapshot = Back
     activeProfileId = activeProfileId,
     connectedGmail = connectedGmail,
     autoBackupOnNewData = autoBackupOnNewData,
-    dailyAutoBackupEnabled = dailyAutoBackupEnabled,
+    dailyAutoBackupEnabled = backupScheduleFrequency != BackupScheduleFrequency.OFF,
+    backupScheduleFrequency = backupScheduleFrequency.name,
+    backupRetentionCount = backupRetentionCount,
     notificationsEnabled = notificationsEnabled,
     budgetWarningsEnabled = budgetWarningsEnabled,
     savingsRemindersEnabled = savingsRemindersEnabled,
@@ -60,7 +81,7 @@ fun UserPreferencesState.toBackupPreferences(): BackupPreferencesSnapshot = Back
 
 @Serializable
 data class FullBackupSnapshot(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = BackupArchiveCodec.CURRENT_DB_SCHEMA_VERSION,
     val exportedAt: Long = System.currentTimeMillis(),
     val scope: String = "FULL_DATABASE",
     val ownerUserId: Long? = null,
@@ -107,10 +128,56 @@ data class DriveFileMetadata(
     val size: String? = null
 )
 
+@Serializable
+data class DriveBackupHistoryItem(
+    val fileId: String,
+    val fileName: String,
+    val modifiedTimeIso: String = "",
+    val modifiedAtMillis: Long = 0L,
+    val sizeBytes: Long = 0L,
+    val folderName: String = "FinPlay Pro Backups",
+    val encrypted: Boolean = false,
+    val isLegacy: Boolean = false
+)
+
+data class DriveConnectionDiagnostics(
+    val playServicesAvailable: Boolean,
+    val webClientConfigured: Boolean,
+    val networkOnline: Boolean,
+    val googleAccountSignedIn: Boolean,
+    val driveScopeGranted: Boolean,
+    val driveApiReachable: Boolean,
+    val backupFolderExists: Boolean,
+    val backupCountOnDrive: Int = 0,
+    val connectedEmail: String = "",
+    val lastErrorMessage: String = "",
+    val checkedAt: Long = System.currentTimeMillis()
+)
+
 data class DriveBackupPreview(
     val email: String?,
     val fileId: String,
     val modifiedTime: String?,
     val jsonPayload: String,
-    val snapshot: FullBackupSnapshot
+    val snapshot: FullBackupSnapshot,
+    val fileName: String = "",
+    val sizeBytes: Long = 0L,
+    val encrypted: Boolean = false,
+    val checksumVerified: Boolean = true,
+    val sha256Short: String = "",
+    val formatVersion: Int = 2,
+    val manifest: BackupManifest? = null,
+    val sourceLabel: String = "Google Drive",
+    val decryptionPassphrase: String? = null
+)
+
+data class EncryptedRestorePrompt(
+    val fileId: String,
+    val fileName: String,
+    val rawPayload: String,
+    val email: String? = null,
+    val modifiedTime: String? = null,
+    val sourceLabel: String = "Google Drive",
+    val manifest: BackupManifest? = null,
+    val errorMessage: String = ""
 )

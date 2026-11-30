@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlarmAdd
 import androidx.compose.material.icons.filled.AttachFile
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -472,7 +472,7 @@ fun NoteEditorSheet(
                             val formatted = if (urlLink.startsWith("http")) urlLink else "https://$urlLink"
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(formatted))) }
                         }) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = "Open URL")
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open URL")
                         }
                     }
                 }

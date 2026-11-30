@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/smart_finance_life_logo_1794994103358"
+        android:drawable="@drawable/finplay_pro_logo"
         android:gravity="center" />
 </layer-list>

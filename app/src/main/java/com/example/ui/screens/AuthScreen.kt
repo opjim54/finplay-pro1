@@ -181,7 +181,7 @@ fun AuthScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Image(
-                            painter = painterResource(id = R.drawable.smart_finance_life_logo_1794994103358),
+                            painter = painterResource(id = R.drawable.finplay_pro_logo),
                             contentDescription = strings.appTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

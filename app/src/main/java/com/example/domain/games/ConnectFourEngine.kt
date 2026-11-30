@@ -133,6 +133,15 @@ object ConnectFourBotAi {
             }
         }
 
+        // Immediate opponent threat block check (prevents letting opponent complete 4-in-a-row)
+        val oppState = state.copy(turn = bot.opponent())
+        for (c in ordered) {
+            val oppNext = ConnectFourEngine.dropDisc(oppState, c)
+            if (oppNext.outcome == ConnectFourOutcome.SOLAR_WINS || oppNext.outcome == ConnectFourOutcome.CRIMSON_WINS) {
+                return c
+            }
+        }
+
         val depth = when {
             acc >= 85 -> 4
             acc >= 55 -> 3

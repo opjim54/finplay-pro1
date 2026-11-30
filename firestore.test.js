@@ -996,5 +996,630 @@ test('Tournament Leaderboard (/tournament_leaderboard/{userId}): signed-in Top 1
   assert.equal(adminDelete.status, 200, await adminDelete.text());
 });
 
+test('Profile-Segregated Workspace: real-time profiles, notes, task lists & task items reject cross-profile and cross-user access', async () => {
+  const aliceToken = makeFakeJwt('alice_uid', 'alice@example.com');
+  const bobToken = makeFakeJwt('bob_uid', 'bob@example.com');
+  const ts = isoPast(1200);
 
+  // 1. Alice creates Profile 1 (p_1) and Profile 2 (p_2)
+  const p1Url = `${FIRESTORE_BASE}/users/alice_uid/profiles/p_1`;
+  const p1Res = await fetch(p1Url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '1' },
+        name: { stringValue: 'Personal' },
+        iconKey: { stringValue: 'person' },
+        colorHex: { integerValue: '4278483031' },
+        description: { stringValue: 'Main personal workspace' },
+        isDefault: { booleanValue: true },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(p1Res.status, 200, await p1Res.text());
+
+  // 2. Alice cannot create a profile whose docId does not match profileId
+  const badProfileRes = await fetch(`${FIRESTORE_BASE}/users/alice_uid/profiles/p_99`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '2' },
+        name: { stringValue: 'Mismatched' },
+        iconKey: { stringValue: 'work' },
+        colorHex: { integerValue: '4278483031' },
+        description: { stringValue: '' },
+        isDefault: { booleanValue: false },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(badProfileRes.status, 403);
+
+  // 3. Alice creates a note inside Profile 1 (p_1/notes/n_10)
+  const note1Url = `${FIRESTORE_BASE}/users/alice_uid/profiles/p_1/notes/n_10`;
+  const note1Res = await fetch(note1Url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '1' },
+        noteId: { integerValue: '10' },
+        title: { stringValue: 'Personal Budget Note' },
+        content: { stringValue: 'Keep strictly inside profile 1' },
+        colorHex: { integerValue: '4294967295' },
+        isPinned: { booleanValue: true },
+        isArchived: { booleanValue: false },
+        isTrashed: { booleanValue: false },
+        tagsCsv: { stringValue: 'finance' },
+        checklistJson: { stringValue: '[]' },
+        noteFormat: { stringValue: 'RICH' },
+        blocksJson: { stringValue: '[]' },
+        attachmentsJson: { stringValue: '[]' },
+        urlLink: { stringValue: '' },
+        isFavorite: { booleanValue: false },
+        isLocked: { booleanValue: false },
+        versionCount: { integerValue: '1' },
+        clientUpdatedAt: { integerValue: '1731580000000' },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(note1Res.status, 200, await note1Res.text());
+
+  // 4. Cross-profile leakage guard: cannot write profile 1's note into profile 2's subcollection!
+  const crossProfileLeak = await fetch(`${FIRESTORE_BASE}/users/alice_uid/profiles/p_2/notes/n_10`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '1' },
+        noteId: { integerValue: '10' },
+        title: { stringValue: 'Leaked Note' },
+        content: { stringValue: 'Should fail' },
+        colorHex: { integerValue: '4294967295' },
+        isPinned: { booleanValue: false },
+        isArchived: { booleanValue: false },
+        isTrashed: { booleanValue: false },
+        tagsCsv: { stringValue: '' },
+        checklistJson: { stringValue: '[]' },
+        noteFormat: { stringValue: 'RICH' },
+        blocksJson: { stringValue: '[]' },
+        attachmentsJson: { stringValue: '[]' },
+        urlLink: { stringValue: '' },
+        isFavorite: { booleanValue: false },
+        isLocked: { booleanValue: false },
+        versionCount: { integerValue: '1' },
+        clientUpdatedAt: { integerValue: '1731580000000' },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(crossProfileLeak.status, 403);
+
+  // 5. Alice creates a task list and task item inside Profile 1
+  const listRes = await fetch(`${FIRESTORE_BASE}/users/alice_uid/profiles/p_1/task_lists/l_5`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '1' },
+        listId: { integerValue: '5' },
+        name: { stringValue: 'My Tasks' },
+        colorHex: { integerValue: '4278480078' },
+        isSystemDefault: { booleanValue: true },
+        sortOrder: { integerValue: '0' },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(listRes.status, 200, await listRes.text());
+
+  const taskRes = await fetch(`${FIRESTORE_BASE}/users/alice_uid/profiles/p_1/task_items/t_7`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        profileId: { integerValue: '1' },
+        taskId: { integerValue: '7' },
+        listId: { integerValue: '5' },
+        title: { stringValue: 'Pay utility bill' },
+        description: { stringValue: '' },
+        priority: { stringValue: 'HIGH' },
+        categoryLabel: { stringValue: 'My Tasks' },
+        repeatRule: { stringValue: 'NONE' },
+        subtasksJson: { stringValue: '[]' },
+        isCompleted: { booleanValue: false },
+        isStarred: { booleanValue: true },
+        manualOrder: { integerValue: '0' },
+        repeatInterval: { integerValue: '1' },
+        repeatUnit: { stringValue: 'DAY' },
+        createdAt: { timestampValue: ts },
+        updatedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(taskRes.status, 200, await taskRes.text());
+
+  // 6. Cross-user isolation: Bob cannot read Alice's profile notes or tasks
+  const bobReadNote = await fetch(note1Url, {
+    headers: { Authorization: `Bearer ${bobToken}` },
+  });
+  assert.equal(bobReadNote.status, 403);
+
+  const bobReadTask = await fetch(`${FIRESTORE_BASE}/users/alice_uid/profiles/p_1/task_items/t_7`, {
+    headers: { Authorization: `Bearer ${bobToken}` },
+  });
+  assert.equal(bobReadTask.status, 403);
+});
+
+test('Global Admin Update URL Configuration (/app_config/update_settings & history): admin HTTPS write, global client read, normal user & HTTP URL blocked', async () => {
+  const cfgUrl = `${FIRESTORE_BASE}/app_config/update_settings`;
+  const histUrl = `${FIRESTORE_BASE}/app_config/update_settings/history/chg_001`;
+  const ts = isoPast(1000);
+
+  const validConfigPayload = {
+    fields: {
+      apkDownloadUrl: { stringValue: 'https://cdn.jtblion.top/releases/v2/app.apk' },
+      versionCheckUrl: { stringValue: 'https://cdn.jtblion.top/releases/v2/version.json' },
+      updatedByEmail: { stringValue: 'abulha1975shem1975@gmail.com' },
+      updatedByUid: { stringValue: 'admin_uid' },
+      configVersion: { integerValue: '1' },
+      createdAt: { timestampValue: ts },
+      updatedAt: { timestampValue: ts },
+    },
+  };
+
+  // 1. Regular user CANNOT write global update config
+  const aliceWrite = await fetch(cfgUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: { ...validConfigPayload.fields, updatedByUid: { stringValue: 'alice_uid' } },
+    }),
+  });
+  assert.equal(aliceWrite.status, 403);
+
+  // 2. Unverified admin email CANNOT write global update config
+  const unverifiedWrite = await fetch(cfgUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${unverifiedAdminToken}` },
+    body: JSON.stringify({
+      fields: { ...validConfigPayload.fields, updatedByUid: { stringValue: 'fake_admin' } },
+    }),
+  });
+  assert.equal(unverifiedWrite.status, 403);
+
+  // 3. Even verified Admin CANNOT save insecure HTTP URL
+  const insecureHttpWrite = await fetch(cfgUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fields: {
+        ...validConfigPayload.fields,
+        apkDownloadUrl: { stringValue: 'http://jtblion.top/app/app.apk' },
+      },
+    }),
+  });
+  assert.equal(insecureHttpWrite.status, 403);
+
+  // 4. Verified Admin CAN save valid HTTPS URLs globally
+  const adminWrite = await fetch(cfgUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(validConfigPayload),
+  });
+  assert.equal(adminWrite.status, 200, await adminWrite.text());
+
+  // 5. Any device/user (even unauthenticated on first launch) CAN read app_config/update_settings
+  const unauthRead = await fetch(cfgUrl);
+  assert.equal(unauthRead.status, 200, await unauthRead.text());
+
+  const aliceRead = await fetch(cfgUrl, { headers: { Authorization: `Bearer ${aliceToken}` } });
+  assert.equal(aliceRead.status, 200);
+
+  // 6. Verified Admin CAN record immutable change history entry
+  const histCreate = await fetch(histUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fields: {
+        apkDownloadUrl: { stringValue: 'https://cdn.jtblion.top/releases/v2/app.apk' },
+        versionCheckUrl: { stringValue: 'https://cdn.jtblion.top/releases/v2/version.json' },
+        previousApkDownloadUrl: { stringValue: 'https://jtblion.top/app/app.apk' },
+        previousVersionCheckUrl: { stringValue: 'https://jtblion.top/app/version.json' },
+        adminEmail: { stringValue: 'abulha1975shem1975@gmail.com' },
+        adminUid: { stringValue: 'admin_uid' },
+        configVersion: { integerValue: '1' },
+        changedAt: { timestampValue: ts },
+      },
+    }),
+  });
+  assert.equal(histCreate.status, 200, await histCreate.text());
+
+  // 7. Normal user CANNOT read or delete change history
+  const aliceReadHist = await fetch(histUrl, { headers: { Authorization: `Bearer ${aliceToken}` } });
+  assert.equal(aliceReadHist.status, 403);
+
+  // 8. History is append-only (cannot be deleted even by Admin)
+  const adminDeleteHist = await fetch(histUrl, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminDeleteHist.status, 403);
+});
+
+test('PipraPay Global Payment Settings (/app_config/payment_settings): admin toggle + HTTPS URL, global read, HTTP & non-admin & secrets blocked', async () => {
+  const url = `${FIRESTORE_BASE}/app_config/payment_settings`;
+  const ts = isoPast(1000);
+
+  const validPayload = {
+    fields: {
+      autoDepositEnabled: { booleanValue: true },
+      pipraPayBaseUrl: { stringValue: 'https://payment.jtblion.top' },
+      currency: { stringValue: 'BDT' },
+      updatedByEmail: { stringValue: 'abulha1975shem1975@gmail.com' },
+      updatedByUid: { stringValue: 'admin_uid' },
+      createdAt: { timestampValue: ts },
+      updatedAt: { timestampValue: ts },
+    },
+  };
+
+  // 1. Regular user CANNOT write payment_settings
+  const aliceWrite = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: { ...validPayload.fields, updatedByUid: { stringValue: 'alice_uid' } },
+    }),
+  });
+  assert.equal(aliceWrite.status, 403);
+
+  // 2. Admin CANNOT store insecure HTTP URL
+  const httpWrite = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fields: { ...validPayload.fields, pipraPayBaseUrl: { stringValue: 'http://payment.jtblion.top' } },
+    }),
+  });
+  assert.equal(httpWrite.status, 403);
+
+  // 3. Admin CANNOT store API key / secret inside Firestore config
+  const secretWrite = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fields: { ...validPayload.fields, apiKey: { stringValue: 'leaked_key' } },
+    }),
+  });
+  assert.equal(secretWrite.status, 403);
+
+  // 4. Verified Admin CAN publish Auto mode globally
+  const adminWrite = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(validPayload),
+  });
+  assert.equal(adminWrite.status, 200, await adminWrite.text());
+
+  // 5. Any client can read active payment mode
+  const unauthRead = await fetch(url);
+  assert.equal(unauthRead.status, 200, await unauthRead.text());
+
+  // 6. Verified Admin CAN toggle to Manual mode globally while preserving createdAt
+  const toggleManual = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fields: {
+        ...validPayload.fields,
+        autoDepositEnabled: { booleanValue: false },
+        updatedAt: { timestampValue: isoPast(200) },
+      },
+    }),
+  });
+  assert.equal(toggleManual.status, 200, await toggleManual.text());
+});
+
+test('PipraPay Deposit Idempotency Receipts (/users/{uid}/piprapay_deposits/{ppId}): owner create-once works, updates/deletes/cross-user blocked', async () => {
+  const url = `${FIRESTORE_BASE}/users/alice_uid/piprapay_deposits/pp_txn_9981`;
+  const ts = isoPast(1000);
+
+  const receipt = {
+    fields: {
+      userId: { stringValue: 'alice_uid' },
+      ppId: { stringValue: 'pp_txn_9981' },
+      orderId: { stringValue: 'FP-1-1731580000' },
+      amount: { doubleValue: 250.0 },
+      paymentMethod: { stringValue: 'bKash' },
+      transactionId: { stringValue: 'BKX774422' },
+      status: { stringValue: 'CREDITED' },
+      createdAt: { timestampValue: ts },
+    },
+  };
+
+  // 1. Alice records verified deposit receipt once
+  const createRes = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(receipt),
+  });
+  assert.equal(createRes.status, 200, await createRes.text());
+
+  // 2. Owner and Admin can read receipt; Bob is blocked
+  const aliceRead = await fetch(url, { headers: { Authorization: `Bearer ${aliceToken}` } });
+  assert.equal(aliceRead.status, 200);
+
+  const bobRead = await fetch(url, { headers: { Authorization: `Bearer ${bobToken}` } });
+  assert.equal(bobRead.status, 403);
+
+  // 3. Immutable idempotency: Alice CANNOT overwrite or delete an existing pp_id receipt
+  const replayUpdate = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(receipt),
+  });
+  assert.equal(replayUpdate.status, 403);
+
+  const deleteBlocked = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${aliceToken}` },
+  });
+  assert.equal(deleteBlocked.status, 403);
+
+  // 4. Spoofed ppId != docId or oversized receipt amount is rejected
+  const spoofedDocUrl = `${FIRESTORE_BASE}/users/alice_uid/piprapay_deposits/pp_fake_alias`;
+  const spoofedRes = await fetch(spoofedDocUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(receipt),
+  });
+  assert.equal(spoofedRes.status, 403);
+
+  const oversizedUrl = `${FIRESTORE_BASE}/users/alice_uid/piprapay_deposits/pp_huge_01`;
+  const oversizedRes = await fetch(oversizedUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        ...receipt.fields,
+        ppId: { stringValue: 'pp_huge_01' },
+        amount: { doubleValue: 500000.0 },
+      },
+    }),
+  });
+  assert.equal(oversizedRes.status, 403);
+});
+
+test('Anti-Cheat Wallet & Ledger Rules: blocks balance inflation attacks while permitting legitimate user & admin flows', async () => {
+  const walletUrl = `${FIRESTORE_BASE}/users/alice_uid/wallet/primary`;
+  const createdTs = isoPast(5000);
+
+  // 1. Non-admin cannot create wallet with inflated balance (>100,000)
+  const inflatedCreate = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 500000.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: createdTs },
+      })
+    ),
+  });
+  assert.equal(inflatedCreate.status, 403);
+
+  // 2. Legitimate wallet creation succeeds
+  const validCreate = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 500.0 },
+        winningBalance: { doubleValue: 100.0 },
+        gameBalance: { doubleValue: 200.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: createdTs },
+      })
+    ),
+  });
+  assert.equal(validCreate.status, 200, await validCreate.text());
+
+  // 3. Non-admin balance inflation jump (+250,000 tournament or +100,000 winning) is BLOCKED
+  const cheatJumpTourney = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 250500.0 },
+        winningBalance: { doubleValue: 100.0 },
+        gameBalance: { doubleValue: 200.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: isoPast(1000) },
+      })
+    ),
+  });
+  assert.equal(cheatJumpTourney.status, 403);
+
+  const cheatJumpWinning = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 500.0 },
+        winningBalance: { doubleValue: 90000.0 },
+        gameBalance: { doubleValue: 200.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: isoPast(1000) },
+      })
+    ),
+  });
+  assert.equal(cheatJumpWinning.status, 403);
+
+  // 4. Legitimate owner update (+500 deposit, +200 win) SUCCEEDS
+  const validUpdate = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 1000.0 },
+        winningBalance: { doubleValue: 300.0 },
+        gameBalance: { doubleValue: 250.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: isoPast(1000) },
+      })
+    ),
+  });
+  assert.equal(validUpdate.status, 200, await validUpdate.text());
+
+  // 5. Verified Admin CAN settle large tournament payouts (>100,000)
+  const adminSettlement = await fetch(walletUrl, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(
+      buildWalletDoc('alice_uid', {
+        tournamentBalance: { doubleValue: 1000.0 },
+        winningBalance: { doubleValue: 250000.0 },
+        gameBalance: { doubleValue: 250.0 },
+        createdAt: { timestampValue: createdTs },
+        updatedAt: { timestampValue: isoPast(500) },
+      })
+    ),
+  });
+  assert.equal(adminSettlement.status, 200, await adminSettlement.text());
+
+  // 6. Wallet Ledger blocks zero-amount and oversized non-admin deltas, allows valid entries
+  const ledgerZero = await fetch(`${FIRESTORE_BASE}/users/alice_uid/wallet_ledger/led_zero_1`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        walletBucket: { stringValue: 'TOURNAMENT' },
+        kind: { stringValue: 'DEPOSIT' },
+        amountDelta: { doubleValue: 0.0 },
+        note: { stringValue: 'Spoof zero' },
+        createdAt: { timestampValue: isoPast(500) },
+      },
+    }),
+  });
+  assert.equal(ledgerZero.status, 403);
+
+  const ledgerOversized = await fetch(`${FIRESTORE_BASE}/users/alice_uid/wallet_ledger/led_big_1`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        walletBucket: { stringValue: 'WINNING' },
+        kind: { stringValue: 'TOURNAMENT_WIN' },
+        amountDelta: { doubleValue: 500000.0 },
+        note: { stringValue: 'Cheat win' },
+        createdAt: { timestampValue: isoPast(500) },
+      },
+    }),
+  });
+  assert.equal(ledgerOversized.status, 403);
+
+  const ledgerValid = await fetch(`${FIRESTORE_BASE}/users/alice_uid/wallet_ledger/led_ok_1`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aliceToken}` },
+    body: JSON.stringify({
+      fields: {
+        userId: { stringValue: 'alice_uid' },
+        walletBucket: { stringValue: 'TOURNAMENT' },
+        kind: { stringValue: 'DEPOSIT' },
+        amountDelta: { doubleValue: 500.0 },
+        note: { stringValue: 'Verified PipraPay deposit' },
+        createdAt: { timestampValue: isoPast(500) },
+      },
+    }),
+  });
+  assert.equal(ledgerValid.status, 200, await ledgerValid.text());
+});
+
+test('MultiplayerRoomDoc per-game max player caps: War Land 20P, Strike Arena/Car Racing 6P, Ludo 5P, Snakes/Fruit Slash 4P, Chess 2P', async () => {
+  async function verifyGameCap(roomCode, gameType, expectedMax) {
+    const url = `${FIRESTORE_BASE}/multiplayer_rooms/${roomCode}`;
+    const hostUid = `host_${roomCode}`;
+    const hostToken = makeFakeJwt(hostUid, `${hostUid}@gmail.com`, true);
+
+    const createRes = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hostToken}` },
+      body: JSON.stringify(buildRoomDoc(roomCode, hostUid, {
+        gameType: { stringValue: gameType },
+      })),
+    });
+    assert.equal(createRes.status, 200, `Create ${gameType} failed: ${await createRes.text()}`);
+
+    const members = [hostUid];
+    for (let seat = 2; seat <= expectedMax; seat++) {
+      const uid = `p${seat}_${roomCode}`;
+      const token = makeFakeJwt(uid, `${uid}@gmail.com`, true);
+      members.push(uid);
+      const joinRes = await fetch(
+        `${url}?updateMask.fieldPaths=guestUid&updateMask.fieldPaths=guestName&updateMask.fieldPaths=memberUids&updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            fields: {
+              guestUid: { stringValue: uid },
+              guestName: { stringValue: `Player ${seat}` },
+              memberUids: { arrayValue: { values: members.map((m) => ({ stringValue: m })) } },
+              status: { stringValue: 'PLAYING' },
+              updatedAt: { timestampValue: isoPast(500) },
+            },
+          }),
+        }
+      );
+      assert.equal(joinRes.status, 200, `${gameType} seat ${seat}/${expectedMax} join failed: ${await joinRes.text()}`);
+    }
+
+    // Next player beyond cap MUST be rejected with 403
+    const overflowUid = `overflow_${roomCode}`;
+    const overflowToken = makeFakeJwt(overflowUid, `${overflowUid}@gmail.com`, true);
+    const overflowMembers = [...members, overflowUid];
+    const overflowRes = await fetch(
+      `${url}?updateMask.fieldPaths=guestUid&updateMask.fieldPaths=guestName&updateMask.fieldPaths=memberUids&updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${overflowToken}` },
+        body: JSON.stringify({
+          fields: {
+            guestUid: { stringValue: overflowUid },
+            guestName: { stringValue: 'Overflow Player' },
+            memberUids: { arrayValue: { values: overflowMembers.map((m) => ({ stringValue: m })) } },
+            status: { stringValue: 'PLAYING' },
+            updatedAt: { timestampValue: isoPast(200) },
+          },
+        }),
+      }
+    );
+    assert.equal(overflowRes.status, 403, `${gameType} should block seat ${expectedMax + 1}`);
+  }
+
+  await verifyGameCap('WRLD20', 'WAR_LAND', 20);
+  await verifyGameCap('STRK06', 'STRIKE_ARENA', 6);
+  await verifyGameCap('RACE06', 'CAR_RACING', 6);
+  await verifyGameCap('LUDO05', 'LUDO', 5);
+  await verifyGameCap('SNKE04', 'SNAKES_LADDERS', 4);
+  await verifyGameCap('FRUT04', 'FRUIT_SLASH', 4);
+  await verifyGameCap('CHSS02', 'CHESS', 2);
+});
 

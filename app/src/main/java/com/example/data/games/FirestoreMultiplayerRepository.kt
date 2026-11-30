@@ -46,6 +46,7 @@ data class MultiplayerRoomDoc(
     val statePayload: String = "{}",
     val moveCount: Int = 0,
     val lastMoveSummary: String = "",
+    val sessionNumber: Int = 1,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
@@ -86,6 +87,16 @@ data class CloudBroadcastDoc(
     val createdAtMillis: Long = 0L
 )
 
+@Keep
+@IgnoreExtraProperties
+data class RoomEmojiReactionDoc(
+    val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val emoji: String = "😀",
+    val createdAtMillis: Long = 0L
+)
+
 class FirestoreMultiplayerRepository(
     private val context: Context,
     private val firestoreProvider: () -> FirebaseFirestore = {
@@ -94,11 +105,66 @@ class FirestoreMultiplayerRepository(
     }
 ) {
     companion object {
+        const val MAX_PLAYERS_PER_SESSION = 6
+        const val MAX_PLAYERS_WAR_LAND = 20
         private const val COLLECTION_ROOMS = "multiplayer_rooms"
         private const val COLLECTION_WALLET_REQUESTS = "wallet_requests"
         private const val COLLECTION_BROADCASTS = "broadcasts"
         private const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         private val rng = SecureRandom()
+
+        /**
+         * Natural per-game maximum player capacity per match/session.
+         * Synchronized 1:1 with Firestore security rules (`maxPlayersForGame`).
+         */
+        fun maxPlayersForGame(gameType: String): Int = when (gameType.trim().uppercase()) {
+            "WAR_LAND" -> MAX_PLAYERS_WAR_LAND
+            "STRIKE_ARENA", "CAR_RACING" -> 6
+            "LUDO" -> 5
+            "SNAKES_LADDERS", "FRUIT_SLASH" -> 4
+            "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR" -> 2
+            else -> 2
+        }
+
+        fun quickMatchSeatCap(gameType: String): Int = maxPlayersForGame(gameType)
+
+        fun computeParallelSessionStatus(
+            gameType: String,
+            activeRooms: List<MultiplayerRoomDoc>,
+            maxConcurrentSeats: Int,
+            multiplayerEnabled: Boolean
+        ): LiveGameSeatStatus {
+            val seatCap = quickMatchSeatCap(gameType)
+            val sortedRooms = activeRooms
+                .filter { it.status in setOf("WAITING", "PLAYING") }
+                .sortedWith(compareBy({ it.sessionNumber }, { it.createdAt?.seconds ?: Long.MAX_VALUE }))
+
+            val sessions = sortedRooms.mapIndexed { idx, rm ->
+                val occupied = maxOf(1, rm.memberUids.size)
+                val sessNum = if (rm.sessionNumber > 0) rm.sessionNumber else (idx + 1)
+                LiveSessionSummary(
+                    sessionNumber = sessNum,
+                    roomCode = rm.roomCode,
+                    hostName = rm.hostName.ifBlank { "Host" },
+                    occupiedSeats = occupied.coerceAtMost(seatCap),
+                    maxSeats = seatCap,
+                    status = if (occupied >= seatCap) "FULL" else rm.status
+                )
+            }
+            val openSession = sessions.firstOrNull { it.occupiedSeats < it.maxSeats }
+            val nextSessionNumber = openSession?.sessionNumber ?: (sessions.size + 1)
+
+            return LiveGameSeatStatus(
+                gameType = gameType,
+                waitingRoomsCount = sessions.sumOf { it.occupiedSeats },
+                maxConcurrentSeats = maxConcurrentSeats.coerceAtLeast(seatCap),
+                waitingPlayerNames = sortedRooms.map { it.hostName }.filter { it.isNotBlank() }.distinct(),
+                multiplayerEnabled = multiplayerEnabled,
+                sessionCapPerMatch = seatCap,
+                activeSessions = sessions,
+                nextOpenSessionNumber = nextSessionNumber
+            )
+        }
     }
 
     fun currentUserUid(): String? = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
@@ -143,6 +209,7 @@ class FirestoreMultiplayerRepository(
             statePayload = snap.getString("statePayload") ?: "{}",
             moveCount = (snap.getLong("moveCount") ?: 0L).toInt(),
             lastMoveSummary = snap.getString("lastMoveSummary") ?: "",
+            sessionNumber = (snap.getLong("sessionNumber") ?: 1L).toInt().coerceAtLeast(1),
             createdAt = snap.getTimestamp("createdAt", est),
             updatedAt = snap.getTimestamp("updatedAt", est)
         )
@@ -152,7 +219,8 @@ class FirestoreMultiplayerRepository(
         gameType: String,
         hostDisplayLabel: String,
         publicRoom: Boolean,
-        entryFee: Double = 0.0
+        entryFee: Double = 0.0,
+        sessionNumber: Int = 1
     ): Result<MultiplayerRoomDoc> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUid()
@@ -160,6 +228,7 @@ class FirestoreMultiplayerRepository(
             val code = generateRoomCode()
             val cleanHost = hostDisplayLabel.trim().ifBlank { currentUserDisplayName() }.take(70)
             val initialPayload = OnlineMatchSerializer.initialPayloadForGame(gameType)
+            val resolvedSessionNum = sessionNumber.coerceAtLeast(1)
             val path = "$COLLECTION_ROOMS/$code"
 
             val payload = mapOf(
@@ -177,7 +246,8 @@ class FirestoreMultiplayerRepository(
                 "winnerUid" to "",
                 "statePayload" to initialPayload,
                 "moveCount" to 0,
-                "lastMoveSummary" to "Room created",
+                "lastMoveSummary" to "Session #$resolvedSessionNum created",
+                "sessionNumber" to resolvedSessionNum,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -201,7 +271,8 @@ class FirestoreMultiplayerRepository(
                 turnUid = uid,
                 statePayload = initialPayload,
                 moveCount = 0,
-                lastMoveSummary = "Room created"
+                lastMoveSummary = "Session #$resolvedSessionNum created",
+                sessionNumber = resolvedSessionNum
             )
         }
     }
@@ -225,19 +296,29 @@ class FirestoreMultiplayerRepository(
                 throw e
             }
             val room = parseRoomSnapshot(snap) ?: throw IllegalStateException("Room $code not found")
-            if (room.hostUid == uid || room.guestUid == uid) {
+            if (room.hostUid == uid || room.guestUid == uid || uid in room.memberUids) {
                 return@runCatching room
             }
-            require(room.status == "WAITING" && room.guestUid.isBlank()) {
-                "Room $code is already full or finished"
+            val maxMembers = quickMatchSeatCap(room.gameType)
+            val isMultiSeatArena = maxMembers > 2
+            require(
+                room.status in setOf("WAITING", "PLAYING") && room.memberUids.size < maxMembers
+            ) {
+                "Session #${room.sessionNumber} ($code) is full ($maxMembers/$maxMembers) or finished — open next Session!"
             }
 
             val cleanGuest = guestDisplayLabel.trim().ifBlank { currentUserDisplayName() }.take(70)
+            val updatedMembers = (listOf(room.hostUid) + room.memberUids + uid).distinct().take(maxMembers)
+            val nextStatus = if (isMultiSeatArena && updatedMembers.size < maxMembers) {
+                "PLAYING"
+            } else {
+                "PLAYING"
+            }
             val updates = mapOf(
-                "guestUid" to uid,
-                "guestName" to cleanGuest,
-                "memberUids" to listOf(room.hostUid, uid),
-                "status" to "PLAYING",
+                "guestUid" to if (room.guestUid.isBlank()) uid else room.guestUid,
+                "guestName" to if (room.guestName.isBlank()) cleanGuest else room.guestName,
+                "memberUids" to updatedMembers,
+                "status" to nextStatus,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             try {
@@ -248,10 +329,10 @@ class FirestoreMultiplayerRepository(
             }
 
             room.copy(
-                guestUid = uid,
-                guestName = cleanGuest,
-                memberUids = listOf(room.hostUid, uid),
-                status = "PLAYING"
+                guestUid = if (room.guestUid.isBlank()) uid else room.guestUid,
+                guestName = if (room.guestName.isBlank()) cleanGuest else room.guestName,
+                memberUids = updatedMembers,
+                status = nextStatus
             )
         }
     }
@@ -265,13 +346,13 @@ class FirestoreMultiplayerRepository(
             val uid = requireUid()
             val db = firestoreProvider()
             val cleanName = playerDisplayLabel.trim().ifBlank { currentUserDisplayName() }.take(70)
+            val seatCap = quickMatchSeatCap(gameType)
 
-            val waitingDocs = try {
+            val activeDocs = try {
                 db.collection(COLLECTION_ROOMS)
-                    .whereEqualTo("status", "WAITING")
                     .whereEqualTo("publicRoom", true)
                     .whereEqualTo("gameType", gameType)
-                    .limit(10)
+                    .limit(25)
                     .get()
                     .await()
                     .documents
@@ -280,22 +361,44 @@ class FirestoreMultiplayerRepository(
                 emptyList()
             }
 
-            val candidate = waitingDocs
+            val activeRooms = activeDocs
                 .mapNotNull(::parseRoomSnapshot)
-                .firstOrNull { it.hostUid != uid && it.guestUid.isBlank() && it.entryFee == entryFee }
+                .filter { it.status in setOf("WAITING", "PLAYING") }
+
+            val candidate = activeRooms.firstOrNull { room ->
+                room.hostUid != uid &&
+                    uid !in room.memberUids &&
+                    room.entryFee == entryFee &&
+                    room.memberUids.size < seatCap &&
+                    (seatCap > 2 || room.status == "WAITING")
+            }
 
             if (candidate != null) {
                 val joined = joinRoomByCode(candidate.roomCode, cleanName)
                 if (joined.isSuccess) return@runCatching joined.getOrThrow()
             }
 
+            // Previous sessions full (e.g. 6/6) -> automatically open next parallel session (Session #2, #3...)
+            val nextSessionNumber = (activeRooms.maxOfOrNull { it.sessionNumber } ?: activeRooms.size) + 1
             createRoom(
                 gameType = gameType,
                 hostDisplayLabel = cleanName,
                 publicRoom = true,
-                entryFee = entryFee
+                entryFee = entryFee,
+                sessionNumber = if (activeRooms.isEmpty()) 1 else nextSessionNumber
             ).getOrThrow()
         }
+    }
+
+    data class LiveSessionSummary(
+        val sessionNumber: Int,
+        val roomCode: String,
+        val hostName: String,
+        val occupiedSeats: Int,
+        val maxSeats: Int,
+        val status: String
+    ) {
+        val isFull: Boolean get() = occupiedSeats >= maxSeats || status == "FULL"
     }
 
     data class LiveGameSeatStatus(
@@ -303,28 +406,44 @@ class FirestoreMultiplayerRepository(
         val waitingRoomsCount: Int,
         val maxConcurrentSeats: Int,
         val waitingPlayerNames: List<String>,
-        val multiplayerEnabled: Boolean
+        val multiplayerEnabled: Boolean,
+        val sessionCapPerMatch: Int = MAX_PLAYERS_PER_SESSION,
+        val activeSessions: List<LiveSessionSummary> = emptyList(),
+        val nextOpenSessionNumber: Int = 1
     ) {
-        val isServerBusy: Boolean get() = !multiplayerEnabled || waitingRoomsCount >= maxConcurrentSeats
-        val openSeats: Int get() = (maxConcurrentSeats - waitingRoomsCount).coerceAtLeast(0)
+        val isServerBusy: Boolean get() = !multiplayerEnabled
+        val openSeats: Int
+            get() {
+                val openSess = activeSessions.firstOrNull { it.occupiedSeats < it.maxSeats }
+                return if (openSess != null) {
+                    (openSess.maxSeats - openSess.occupiedSeats).coerceAtLeast(1)
+                } else {
+                    sessionCapPerMatch
+                }
+            }
     }
 
     /**
-     * Checks live public WAITING rooms for [gameType] to show real waiting players' names
-     * and enforce server seat capacity before players enter matchmaking.
+     * Checks live public WAITING & PLAYING parallel sessions for [gameType] using its natural
+     * per-game player cap (e.g., 20P War Land, 6P Strike Arena/Car Racing, 5P Ludo, 4P Citadel/Fruit Slash, 2P 1v1)
+     * so full sessions cleanly roll over into Session #2, Session #3, etc.
      */
     suspend fun fetchLiveSeatAvailability(
         gameType: String,
         maxConcurrentSeats: Int,
         multiplayerEnabled: Boolean
     ): LiveGameSeatStatus = withContext(Dispatchers.IO) {
+        val seatCap = quickMatchSeatCap(gameType)
         if (!multiplayerEnabled) {
             return@withContext LiveGameSeatStatus(
                 gameType = gameType,
-                waitingRoomsCount = maxConcurrentSeats,
-                maxConcurrentSeats = maxConcurrentSeats,
+                waitingRoomsCount = 0,
+                maxConcurrentSeats = maxConcurrentSeats.coerceAtLeast(seatCap),
                 waitingPlayerNames = emptyList(),
-                multiplayerEnabled = false
+                multiplayerEnabled = false,
+                sessionCapPerMatch = seatCap,
+                activeSessions = emptyList(),
+                nextOpenSessionNumber = 1
             )
         }
         val uid = currentUserUid()
@@ -332,18 +451,20 @@ class FirestoreMultiplayerRepository(
             return@withContext LiveGameSeatStatus(
                 gameType = gameType,
                 waitingRoomsCount = 0,
-                maxConcurrentSeats = maxConcurrentSeats,
+                maxConcurrentSeats = maxConcurrentSeats.coerceAtLeast(seatCap),
                 waitingPlayerNames = emptyList(),
-                multiplayerEnabled = true
+                multiplayerEnabled = true,
+                sessionCapPerMatch = seatCap,
+                activeSessions = emptyList(),
+                nextOpenSessionNumber = 1
             )
         }
         val docs = try {
             firestoreProvider()
                 .collection(COLLECTION_ROOMS)
-                .whereEqualTo("status", "WAITING")
                 .whereEqualTo("publicRoom", true)
                 .whereEqualTo("gameType", gameType)
-                .limit(maxConcurrentSeats.toLong().coerceAtLeast(10L))
+                .limit(maxConcurrentSeats.toLong().coerceAtLeast(25L))
                 .get()
                 .await()
                 .documents
@@ -352,11 +473,10 @@ class FirestoreMultiplayerRepository(
             emptyList()
         }
         val rooms = docs.mapNotNull(::parseRoomSnapshot)
-        LiveGameSeatStatus(
+        computeParallelSessionStatus(
             gameType = gameType,
-            waitingRoomsCount = rooms.size,
+            activeRooms = rooms,
             maxConcurrentSeats = maxConcurrentSeats,
-            waitingPlayerNames = rooms.map { it.hostName }.filter { it.isNotBlank() }.distinct(),
             multiplayerEnabled = true
         )
     }
@@ -460,6 +580,81 @@ class FirestoreMultiplayerRepository(
             }
             Unit
         }
+    }
+
+    /**
+     * Sends a real-time Emoji Chat reaction to a multiplayer room so both players see it instantly
+     * regardless of whose turn it is.
+     */
+    suspend fun sendRoomEmojiReaction(
+        roomCode: String,
+        senderName: String,
+        emoji: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUid()
+            val code = roomCode.trim().uppercase()
+            require(code.length == 6) { "Invalid room code" }
+            val allowed = setOf("😀", "😂", "🔥", "👏", "😎", "😡", "😭", "🎉", "👑", "💪", "❤️", "👍")
+            val safeEmoji = emoji.trim().takeIf { it in allowed } ?: "😀"
+            val reactionId = "rx_${System.currentTimeMillis()}_${rng.nextInt(10000)}"
+            val path = "$COLLECTION_ROOMS/$code/reactions/$reactionId"
+            val payload = mapOf(
+                "senderUid" to uid,
+                "senderName" to senderName.trim().ifBlank { currentUserDisplayName() }.take(70),
+                "emoji" to safeEmoji,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                firestoreProvider()
+                    .collection(COLLECTION_ROOMS)
+                    .document(code)
+                    .collection("reactions")
+                    .document(reactionId)
+                    .set(payload)
+                    .await()
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.CREATE, path)
+                throw e
+            }
+            Unit
+        }
+    }
+
+    /**
+     * Real-time listener for incoming Emoji Chat reactions in the active multiplayer room.
+     */
+    fun observeLatestRoomReactions(roomCode: String): Flow<List<RoomEmojiReactionDoc>> {
+        val code = roomCode.trim().uppercase()
+        if (code.length != 6 || currentUserUid() == null) return flowOf(emptyList())
+        val path = "$COLLECTION_ROOMS/$code/reactions"
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return firestoreProvider()
+            .collection(COLLECTION_ROOMS)
+            .document(code)
+            .collection("reactions")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(12)
+            .snapshots()
+            .map { snap ->
+                snap.documents.map { doc ->
+                    RoomEmojiReactionDoc(
+                        id = doc.id,
+                        senderUid = doc.getString("senderUid") ?: "",
+                        senderName = doc.getString("senderName") ?: "Player",
+                        emoji = doc.getString("emoji") ?: "😀",
+                        createdAtMillis = doc.getTimestamp("createdAt", est)?.toDate()?.time ?: System.currentTimeMillis()
+                    )
+                }
+            }
+            .catch { err ->
+                val firestoreErr = (err as? FirebaseFirestoreException)
+                    ?: (err.cause as? FirebaseFirestoreException)
+                    ?: (err as? Exception)
+                if (err is CancellationException && firestoreErr == null) throw err
+                firestoreErr?.let { handleFirestoreError(it, OperationType.LIST, path) }
+                emit(emptyList())
+            }
     }
 
     /**

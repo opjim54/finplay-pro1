@@ -27,10 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Abc
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cake
-import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Code
@@ -65,6 +65,11 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,12 +93,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.QuickTodoEntity
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.components.BouncySurface
+import com.example.ui.components.EmptyStateView
 import com.example.ui.theme.LocalFinanceColors
 
 enum class SmartToolCategory {
-    ALL, FINANCE_PRO, TEXT, FILE, CALCULATOR, IMAGE, DEV_SEC, PRODUCTIVITY, DAILY
+    ALL, FAVORITES, FINANCE_PRO, TEXT, FILE, CALCULATOR, IMAGE, DEV_SEC, PRODUCTIVITY, DAILY
 }
 
 enum class SmartToolId(
@@ -104,7 +112,8 @@ enum class SmartToolId(
     val accentHex: Long,
     val isProNew: Boolean = false
 ) {
-    // 1. Text Tools (7)
+    // 1. Text Tools (8)
+    STYLISH_TEXT_STUDIO("Stylish Text & Symbols", "64+ world fonts, 540+ symbols, name builder & art", SmartToolCategory.TEXT, Icons.Default.Style, 0xFFEC4899, isProNew = true),
     TEXT_TO_TXT("Text to TXT", "Save plain text directly as .txt file", SmartToolCategory.TEXT, Icons.Default.Description, 0xFF047857),
     WORD_COUNTER("Word Counter", "Count words, lines, sentences & reading time", SmartToolCategory.TEXT, Icons.Default.Numbers, 0xFF0284C7),
     CHAR_COUNTER("Character Counter", "Count characters with/without spaces & bytes", SmartToolCategory.TEXT, Icons.Default.FormatSize, 0xFF0D9488),
@@ -112,7 +121,6 @@ enum class SmartToolId(
     REMOVE_EXTRA_SPACES("Remove Extra Spaces", "Clean messy spaces, tabs & blank lines", SmartToolCategory.TEXT, Icons.Default.SpaceBar, 0xFFD97706),
     TEXT_REVERSER("Text Reverser", "Reverse characters or reverse word order", SmartToolCategory.TEXT, Icons.Default.SwapHoriz, 0xFFDB2777),
     LOREM_IPSUM("Lorem Ipsum Generator", "Generate clean placeholder paragraphs", SmartToolCategory.TEXT, Icons.Default.TextFields, 0xFF4F46E5),
-    STYLISH_TEXT_STUDIO("Stylish Text & Symbols", "28+ Unicode fonts, symbols, banners & frames", SmartToolCategory.TEXT, Icons.Default.Style, 0xFFEC4899, isProNew = true),
 
     // 2. File Converter Tools (6)
     TEXT_TO_PDF("Text to PDF", "Convert multi-page text into a real PDF file", SmartToolCategory.FILE, Icons.Default.PictureAsPdf, 0xFFDC2626),
@@ -144,7 +152,7 @@ enum class SmartToolId(
 
     // 6. Finance Pro Tools (3 New)
     COMPOUND_INTEREST("Compound Interest", "Project savings growth & interest earned", SmartToolCategory.FINANCE_PRO, Icons.Default.Savings, 0xFF046C4E, isProNew = true),
-    SPLIT_BILL("Split Bill & Tip", "Split restaurant bills with tip & VAT", SmartToolCategory.FINANCE_PRO, Icons.Default.CallSplit, 0xFF0F766E, isProNew = true),
+    SPLIT_BILL("Split Bill & Tip", "Split restaurant bills with tip & VAT", SmartToolCategory.FINANCE_PRO, Icons.AutoMirrored.Filled.CallSplit, 0xFF0F766E, isProNew = true),
     DISCOUNT_VAT("Discount & VAT", "Calculate stacked discounts + net tax", SmartToolCategory.FINANCE_PRO, Icons.Default.LocalOffer, 0xFFD4AF37, isProNew = true),
 
     // 7. Security & Dev Tools (4 New)
@@ -172,14 +180,32 @@ fun SmartToolsScreen(
     onNotify: (String) -> Unit
 ) {
     val strings = LocalStrings.current
+    val isBn = LocalAppLanguage.current == AppLanguage.BANGLA
     val financeColors = LocalFinanceColors.current
     var selectedCategory by remember { mutableStateOf(SmartToolCategory.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var activeTool by remember { mutableStateOf<SmartToolId?>(null) }
+    var favoriteTools by remember {
+        mutableStateOf(
+            setOf(
+                SmartToolId.STYLISH_TEXT_STUDIO,
+                SmartToolId.QR_GENERATOR,
+                SmartToolId.EMI_CALC,
+                SmartToolId.IMAGE_COMPRESSOR
+            )
+        )
+    }
+    var recentTools by remember { mutableStateOf<List<SmartToolId>>(emptyList()) }
+
+    fun openTool(tool: SmartToolId) {
+        recentTools = (listOf(tool) + recentTools.filterNot { it == tool }).take(6)
+        activeTool = tool
+    }
 
     if (activeTool != null) {
         BackHandler { activeTool = null }
         val tool = activeTool!!
+        val isFav = tool in favoriteTools
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
@@ -205,9 +231,18 @@ fun SmartToolsScreen(
                         Icon(tool.icon, contentDescription = null, tint = Color(tool.accentHex), modifier = Modifier.size(20.dp))
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(tool.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(tool.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(tool.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tool.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = {
+                        favoriteTools = if (isFav) favoriteTools - tool else favoriteTools + tool
+                    }) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "Pin favorite tool",
+                            tint = if (isFav) financeColors.champagneGold else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -242,25 +277,30 @@ fun SmartToolsScreen(
 
     val categories = listOf(
         SmartToolCategory.ALL to "All (${SmartToolId.entries.size})",
+        SmartToolCategory.FAVORITES to "★ Pinned (${favoriteTools.size})",
+        SmartToolCategory.TEXT to strings.catTextTools,
         SmartToolCategory.FINANCE_PRO to "Finance Pro",
         SmartToolCategory.PRODUCTIVITY to "Productivity",
         SmartToolCategory.DEV_SEC to "Security & Dev",
-        SmartToolCategory.TEXT to strings.catTextTools,
         SmartToolCategory.FILE to strings.catFileTools,
         SmartToolCategory.CALCULATOR to strings.catCalcTools,
         SmartToolCategory.IMAGE to strings.catImageTools,
         SmartToolCategory.DAILY to strings.catDailyTools
     )
 
-    val visibleTools = remember(selectedCategory, searchQuery) {
-        val byCat = if (selectedCategory == SmartToolCategory.ALL) SmartToolId.entries
-        else SmartToolId.entries.filter { it.category == selectedCategory }
+    val visibleTools = remember(selectedCategory, searchQuery, favoriteTools) {
+        val byCat = when (selectedCategory) {
+            SmartToolCategory.ALL -> SmartToolId.entries
+            SmartToolCategory.FAVORITES -> SmartToolId.entries.filter { it in favoriteTools }
+            else -> SmartToolId.entries.filter { it.category == selectedCategory }
+        }
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) byCat else byCat.filter {
+        val filtered = if (q.isEmpty()) byCat else byCat.filter {
             it.title.lowercase().contains(q) ||
                 it.subtitle.lowercase().contains(q) ||
                 it.category.name.lowercase().contains(q)
         }
+        filtered.sortedByDescending { it in favoriteTools }
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -277,11 +317,18 @@ fun SmartToolsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.smartToolsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = strings.smartToolsTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (isBn) "প্রিমিয়াম প্রো টুলকিট • অফলাইন রেডি" else "Pro Utility Suite • Fast & Offline Ready",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = financeColors.champagneGold.copy(alpha = 0.16f)
@@ -297,93 +344,217 @@ fun SmartToolsScreen(
                 }
             }
 
+            // Compact 2-Column Hero Launchpad (AI Assistant + Games Arena)
             item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable(onClick = onOpenAiAssistant)
-                        .testTag("tools_open_ai_btn")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF06231C), Color(0xFF046C4E), Color(0xFF0F766E))
-                                )
-                            )
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenAiAssistant)
+                            .testTag("tools_open_ai_btn")
                     ) {
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF06231C), Color(0xFF046C4E))
+                                    )
+                                )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFFDE68A))
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(20.dp))
+                            }
                             Text(
                                 text = strings.chatWithAi,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Auto-Failover • Gemini • xKiro • Custom Provider",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD1FAE5)
+                                text = "Gemini • Smart Advisor",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD1FAE5),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenGamesArena)
+                            .testTag("tools_open_games_btn")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF1E1B4B), Color(0xFF4338CA))
+                                    )
+                                )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                text = strings.gamesArenaTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "3D Racing • Strike Arena",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFE0E7FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
+            // Featured Spotlight Banner for World Stylish Text & Symbols Studio
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable(onClick = onOpenGamesArena)
-                        .testTag("tools_open_games_btn")
+                        .clickable { openTool(SmartToolId.STYLISH_TEXT_STUDIO) }
+                        .testTag("tools_featured_stylish_studio_btn")
                 ) {
                     Row(
                         modifier = Modifier
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF1E1B4B), Color(0xFF4338CA), Color(0xFF0F766E))
+                                    listOf(Color(0xFF500724), Color(0xFFBE185D), Color(0xFFD97706))
                                 )
                             )
-                            .padding(16.dp),
+                            .padding(15.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f)),
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color(0xFFFDE68A))
+                            Icon(Icons.Default.Style, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(24.dp))
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isBn) "স্টাইলিশ ফন্ট ও সিম্বল স্টুডিও" else "World Stylish Text & Symbols",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFFDE68A)
+                                ) {
+                                    Text(
+                                        "WORLD",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF500724),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                             Text(
-                                text = strings.gamesArenaTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                text = "64+ Global Fonts • 540+ Symbols • 32+ Frames • Name Builder",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFCE7F3),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Recently Used Tools Strip
+            if (recentTools.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = strings.gamesArenaSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFE0E7FF)
+                                text = if (isBn) "সম্প্রতি ব্যবহৃত" else "Recently Used",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
                             )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(recentTools, key = { "recent_${it.name}" }) { tool ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(tool.accentHex).copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, Color(tool.accentHex).copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { openTool(tool) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(tool.icon, contentDescription = null, tint = Color(tool.accentHex), modifier = Modifier.size(16.dp))
+                                        Text(
+                                            tool.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -395,6 +566,13 @@ fun SmartToolsScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(strings.searchToolsHint) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = strings.cancel)
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -417,21 +595,48 @@ fun SmartToolsScreen(
                 }
             }
 
-            val chunked = visibleTools.chunked(2)
-            items(chunked) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { tool ->
-                        ToolGridCard(
-                            tool = tool,
-                            onClick = { activeTool = tool },
-                            modifier = Modifier.weight(1f)
+            if (visibleTools.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EmptyStateView(
+                            icon = Icons.Default.Search,
+                            title = if (isBn) "কোনো টুল পাওয়া যায়নি" else "No matching tools",
+                            subtitle = if (isBn) "অন্য কীওয়ার্ড দিয়ে খুঁজুন বা ফিল্টার রিসেট করুন।" else "Try another keyword or reset your category filter."
                         )
+                        Button(onClick = {
+                            searchQuery = ""
+                            selectedCategory = SmartToolCategory.ALL
+                        }) {
+                            Text(if (isBn) "সব টুল দেখুন" else "Show All Tools")
+                        }
                     }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
+                }
+            } else {
+                val chunked = visibleTools.chunked(2)
+                items(chunked) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { tool ->
+                            val isFav = tool in favoriteTools
+                            ToolGridCard(
+                                tool = tool,
+                                isFavorite = isFav,
+                                onToggleFavorite = {
+                                    favoriteTools = if (isFav) favoriteTools - tool else favoriteTools + tool
+                                },
+                                onClick = { openTool(tool) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -444,6 +649,8 @@ fun SmartToolsScreen(
 @Composable
 private fun ToolGridCard(
     tool: SmartToolId,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -453,7 +660,10 @@ private fun ToolGridCard(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, financeColors.cardBorder),
+        border = BorderStroke(
+            width = if (isFavorite) 1.3.dp else 1.dp,
+            color = if (isFavorite) financeColors.champagneGold.copy(alpha = 0.5f) else financeColors.cardBorder
+        ),
         modifier = modifier.testTag("tool_${tool.name.lowercase()}")
     ) {
         Column(
@@ -474,17 +684,33 @@ private fun ToolGridCard(
                 ) {
                     Icon(tool.icon, contentDescription = tool.title, tint = accent, modifier = Modifier.size(20.dp))
                 }
-                if (tool.isProNew) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = financeColors.champagneGold.copy(alpha = 0.16f)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (tool.isProNew) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = financeColors.champagneGold.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "PRO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = financeColors.champagneGold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(28.dp)
                     ) {
-                        Text(
-                            text = "PRO",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = financeColors.champagneGold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "Favorite ${tool.title}",
+                            tint = if (isFavorite) financeColors.champagneGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }

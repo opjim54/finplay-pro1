@@ -8,10 +8,14 @@ enum class ArenaGameId {
     LUDO,
     SNAKES_LADDERS,
     CARROM,
+    BALL_POOL,
     SHOLO_GUTI,
     CHESS,
+    CONNECT_FOUR,
     FRUIT_SLASH,
-    WAR_LAND
+    WAR_LAND,
+    STRIKE_ARENA,
+    CAR_RACING
 }
 
 data class GameRuleSection(val heading: String, val bullets: List<String>)
@@ -52,6 +56,13 @@ data class GameUiStrings(
     val capturedLabel: String,
     val movesLabel: String,
     val advantageLabel: String,
+    // Crown Connect Four
+    val connectFourSolarWins: String,
+    val connectFourCrimsonWins: String,
+    val connectFourDraw: String,
+    val solarGoldName: String,
+    val crimsonRubyName: String,
+    val tapColumnToDrop: String,
     // Leaderboard & Arena Polish
     val leaderboardTitle: String,
     val leaderboardSubtitle: String,
@@ -113,52 +124,72 @@ data class GameUiStrings(
 ) {
     fun gameTitle(id: ArenaGameId): String = when (id) {
         ArenaGameId.LUDO -> if (isBn) "রয়্যাল লুডু 3D" else "Royal Ludo 3D"
-        ArenaGameId.SNAKES_LADDERS -> if (isBn) "সাপ-লুডু 3D (Snakes & Ladders)" else "Snakes & Ladders 3D"
+        ArenaGameId.SNAKES_LADDERS -> if (isBn) "আয়রন ক্রাউন সিটাডেল" else "Iron Crown Citadel"
         ArenaGameId.CARROM -> if (isBn) "ক্যারম বোর্ড 3D" else "Carrom Board 3D"
+        ArenaGameId.BALL_POOL -> if (isBn) "৮-বল পুল 3D (8-Ball Pool)" else "8-Ball Pool 3D"
         ArenaGameId.SHOLO_GUTI -> if (isBn) "ষোল গুটি 3D (16 Beads)" else "Sholo Guti 3D (16 Beads)"
         ArenaGameId.CHESS -> if (isBn) "গ্র্যান্ডমাস্টার দাবা 3D" else "Grandmaster Chess 3D"
+        ArenaGameId.CONNECT_FOUR -> if (isBn) "ক্রাউন কানেক্ট ফোর" else "Crown Connect Four"
         ArenaGameId.FRUIT_SLASH -> if (isBn) "ফ্রুট স্ল্যাশ 3D নিনজা" else "Fruit Slash 3D Ninja"
         ArenaGameId.WAR_LAND -> if (isBn) "ওয়ার ল্যান্ড (3D ব্যাটল রয়্যাল)" else "War Land (3D Battle Royale)"
+        ArenaGameId.STRIKE_ARENA -> if (isBn) "ফিনপ্লে স্ট্রাইক এরিনা (6P 2D শুটার)" else "FinPlay Strike Arena (6P 2D Shooter)"
+        ArenaGameId.CAR_RACING -> if (isBn) "অ্যাপেক্স ফিউরি 3D রেসিং" else "Apex Fury 3D Racing"
     }
 
     fun gameSubtitle(id: ArenaGameId): String = when (id) {
-        ArenaGameId.LUDO -> if (isBn) "২–৫ প্লেয়ার স্টার বোর্ড • ৩D ডাইস কন্ট্রোল, ক্যাপচার ও মাল্টিপ্লেয়ার" else "2–5P Star Board • 3D Dice Controls, Captures & Real Multiplayer"
-        ArenaGameId.SNAKES_LADDERS -> if (isBn) "১০০-ঘরের ৩D বোর্ড • গোল্ডেন মই, অ্যানিমেটেড সাপ ও ৪-প্লেয়ার ডাইস" else "100-Tile 3D Board • Golden Ladders, Animated Snakes & 4-Player Dice"
-        ArenaGameId.CARROM -> if (isBn) "রিয়েলিস্টিক উড ফিনিশ • প্রফেশনাল ৩D বোর্ড, কুইন কাভার ও Play & Earn" else "Realistic Wood Finish • Pro 3D Board, Queen Cover & Play & Earn"
-        ArenaGameId.SHOLO_GUTI -> if (isBn) "বাংলার ঐতিহ্যবাহী ১৬ গুটি • ৩৭ পয়েন্ট, চেইন ক্যাপচার ও মাল্টিপ্লেয়ার" else "Iconic South Asian 16 Beads • 37-Node Board, Chain Captures & Bot"
-        ArenaGameId.CHESS -> if (isBn) "সম্পূর্ণ আন্তর্জাতিক নিয়ম • ক্যাসলিং, এন পাসাঁ ও Alpha-Beta বট" else "Full Rules + Castling, En Passant & Grandmaster Bot"
-        ArenaGameId.FRUIT_SLASH -> if (isBn) "স্মুথ ফ্লুইড ফিজিক্স • তরমুজ, আনারস ও মাল্টি-কম্বো স্লাইসিং" else "Smooth Fluid Physics • Watermelon, Pineapple & Multi-Combo Slicing"
-        ArenaGameId.WAR_LAND -> if (isBn) "লো-পলি ওপেন ওয়ার্ল্ড • থার্ড পার্সন ভিউ, বিল্ডিং স্নাইপিং ও লাইভ বটস" else "Low-Poly Open World • 3rd Person View, Rooftop Sniping & Live Bots"
+        ArenaGameId.LUDO -> if (isBn) "ম্যাক্স ৫ জন (২–৫P স্টার বোর্ড) • ৩D ডাইস কন্ট্রোল, ক্যাপচার ও মাল্টিপ্লেয়ার" else "Max 5P Star Board (2–5P) • 3D Dice Controls, Captures & Real Multiplayer"
+        ArenaGameId.SNAKES_LADDERS -> if (isBn) "ম্যাক্স ৪ জন (২–৪P) • হার্ডকোর ৩-হিরো বোর্ড, অ্যাম্বুশ মাইন ও গার্ডিয়ান গেট #৫৬" else "Max 4P Siege (2–4P) • Hardcore 3-Hero Board, Ambush Mines & Gate #56"
+        ArenaGameId.CARROM -> if (isBn) "১v১ (২P) • ফ্রিস্টাইল, ক্লাসিক ও ডিস্ক পুল • বড় বোর্ড ও প্রো পকেট" else "1v1 (2P) • Freestyle, Classic & Disc Pool • Enlarged Board & Pro Pockets"
+        ArenaGameId.BALL_POOL -> if (isBn) "১v১ (২P) • বড় প্রো টেবিল, টাইট পকেট, শর্ট এম লাইন ও চ্যালেঞ্জিং বট" else "1v1 (2P) • Enlarged Pro Table, Tight Pockets, Short Aim Guide & Pro Bot"
+        ArenaGameId.SHOLO_GUTI -> if (isBn) "১v১ (২P) • বাংলার ঐতিহ্যবাহী ১৬ গুটি • ৩৭ পয়েন্ট ও চেইন ক্যাপচার" else "1v1 (2P) • Iconic South Asian 16 Beads • 37-Node Board & Chain Captures"
+        ArenaGameId.CHESS -> if (isBn) "১v১ (২P) • সম্পূর্ণ আন্তর্জাতিক নিয়ম, ক্যাসলিং, এন পাসাঁ ও গ্র্যান্ডমাস্টার বট" else "1v1 (2P) • Full Rules, Castling, En Passant & Grandmaster Bot"
+        ArenaGameId.CONNECT_FOUR -> if (isBn) "১v১ (২P) • ৭×৬ গ্র্যাভিটি ড্রপ • সোলার গোল্ড বনাম ক্রিমসন রুবি" else "1v1 (2P) • 7×6 Gravity Drop • Solar Gold vs Crimson Ruby & Pro Bot"
+        ArenaGameId.FRUIT_SLASH -> if (isBn) "ম্যাক্স ৪ জন (৪P আর্কেড) • স্মুথ ফ্লুইড ফিজিক্স ও মাল্টি-কম্বো স্লাইসিং" else "Max 4P Arcade Battle • Smooth Fluid Physics & Multi-Combo Slicing"
+        ArenaGameId.WAR_LAND -> if (isBn) "ম্যাক্স ২০ জন (২০P ব্যাটল রয়্যাল) • রিকন ড্রোন, গ্লু-ওয়াল স্কিন ও কাস্টম HUD" else "Max 20P Battle Royale • 3D Open World, Recon Drone, Gloo Walls & Custom HUD"
+        ArenaGameId.STRIKE_ARENA -> if (isBn) "ম্যাক্স ৬ জন একসাথে • 2D জেটপ্যাক শুটার, ব্লুটুথ কাস্টম, অনলাইন, টুর্নামেন্ট ও ভয়েস চ্যাট" else "Max 6P Jetpack Shooter • Bluetooth Custom, Online, Tournament & Agora Voice Chat"
+        ArenaGameId.CAR_RACING -> if (isBn) "ম্যাক্স ৬ জন • ৩D হাইওয়ে কমব্যাট, ৪ ক্যামেরা, কার গান, রকেট লঞ্চার ও ৬P স্কোয়াড" else "3D WebGL Highway Combat • 4 Cams, Car Guns, Rockets, Coin Repair & 6P Squad"
     }
 
     fun gameBadge(id: ArenaGameId): String = when (id) {
-        ArenaGameId.LUDO -> if (isBn) "২–৫P হট" else "2–5P HOT"
-        ArenaGameId.SNAKES_LADDERS -> if (isBn) "৩D ক্লাসিক" else "3D CLASSIC"
-        ArenaGameId.CARROM -> if (isBn) "৩D রিয়েল" else "3D REALISTIC"
-        ArenaGameId.SHOLO_GUTI -> if (isBn) "১৬ গুটি" else "16 BEADS"
-        ArenaGameId.CHESS -> if (isBn) "স্ট্র্যাটেজি" else "STRATEGY"
-        ArenaGameId.FRUIT_SLASH -> if (isBn) "৩D আর্কেড" else "3D ARCADE"
-        ArenaGameId.WAR_LAND -> if (isBn) "৩D অ্যাকশন" else "3D ACTION"
+        ArenaGameId.LUDO -> if (isBn) "২–৫P হট" else "MAX 5P"
+        ArenaGameId.SNAKES_LADDERS -> if (isBn) "২–৪P বোর্ড" else "MAX 4P"
+        ArenaGameId.CARROM -> if (isBn) "১v১ (২P)" else "2P • 1v1"
+        ArenaGameId.BALL_POOL -> if (isBn) "১v১ 3D" else "2P • 3D"
+        ArenaGameId.SHOLO_GUTI -> if (isBn) "২P ১৬ গুটি" else "2P • 16 BEADS"
+        ArenaGameId.CHESS -> if (isBn) "২P দাবা" else "2P • CHESS"
+        ArenaGameId.CONNECT_FOUR -> if (isBn) "২P ৭×৬" else "2P • 7×6"
+        ArenaGameId.FRUIT_SLASH -> if (isBn) "৪P আর্কেড" else "MAX 4P"
+        ArenaGameId.WAR_LAND -> if (isBn) "২০P রয়্যাল" else "20P ROYALE"
+        ArenaGameId.STRIKE_ARENA -> if (isBn) "৬P জেটপ্যাক" else "6P JETPACK"
+        ArenaGameId.CAR_RACING -> if (isBn) "৬P ৩D রেস" else "6P 3D RACE"
     }
 
     fun bannerResFor(id: ArenaGameId): Int = when (id) {
         ArenaGameId.LUDO -> R.drawable.banner_ludo_3d
         ArenaGameId.CARROM -> R.drawable.banner_carrom_3d
+        ArenaGameId.BALL_POOL -> R.drawable.banner_ball_pool_3d
         ArenaGameId.SNAKES_LADDERS -> R.drawable.banner_snakes_ladders_3d
         ArenaGameId.SHOLO_GUTI -> R.drawable.img_sholo_guti_banner_1795521318541
         ArenaGameId.CHESS -> R.drawable.banner_chess_3d
+        ArenaGameId.CONNECT_FOUR -> R.drawable.img_banner_connect_four_3d_1795487438153
         ArenaGameId.FRUIT_SLASH -> R.drawable.banner_fruit_slash_3d
         ArenaGameId.WAR_LAND -> R.drawable.banner_warland_3d
+        ArenaGameId.STRIKE_ARENA -> R.drawable.img_banner_strike_arena_1795845908324
+        ArenaGameId.CAR_RACING -> R.drawable.img_banner_car_racing_1795877796333
     }
 
     fun iconResFor(id: ArenaGameId): Int = when (id) {
         ArenaGameId.LUDO -> R.drawable.img_icon_ludo_3d_1795491541946
         ArenaGameId.SNAKES_LADDERS -> R.drawable.img_icon_snakes_3d_1795491533200
         ArenaGameId.CARROM -> R.drawable.img_icon_carrom_3d_1795491534374
+        ArenaGameId.BALL_POOL -> R.drawable.icon_ball_pool_3d
         ArenaGameId.SHOLO_GUTI -> R.drawable.img_sholo_guti_banner_1795521318541
         ArenaGameId.CHESS -> R.drawable.img_icon_chess_3d_1795491533234
+        ArenaGameId.CONNECT_FOUR -> R.drawable.img_banner_connect_four_3d_1795487438153
         ArenaGameId.FRUIT_SLASH -> R.drawable.img_icon_fruitslash_3d_1795491537123
         ArenaGameId.WAR_LAND -> R.drawable.banner_warland_3d
+        ArenaGameId.STRIKE_ARENA -> R.drawable.img_icon_strike_arena_1795845911281
+        ArenaGameId.CAR_RACING -> R.drawable.img_icon_car_racing_1795877795911
     }
 
     fun botTier(accuracy: Int): String = when {
@@ -292,6 +323,40 @@ data class GameUiStrings(
             )
         }
 
+        ArenaGameId.CONNECT_FOUR -> if (isBn) {
+            "ক্রাউন কানেক্ট ফোর • ৭×৬ গ্র্যাভিটি ড্রপ" to listOf(
+                GameRuleSection(
+                    "খেলার নিয়ম",
+                    listOf(
+                        "সোলার গোল্ড প্রথমে কলাম নির্বাচন করে বোর্ডে ডিস্ক ফেলে। ডিস্ক মাধ্যাকর্ষণে সেই কলামের সর্বনিম্ন ফাঁকা ঘরে গিয়ে থামে।",
+                        "পাশাপাশি (অনুভূমিক), উপর-নিচ (উল্লম্ব) অথবা কোণাকুণি (তির্যক) যেকোনো দিকে টানা ৪টি নিজের রঙের ডিস্ক সাজাতে পারলেই আপনি জিতে যাবেন!"
+                    )
+                ),
+                GameRuleSection(
+                    "বট কৌশল",
+                    listOf(
+                        "উচ্চ অ্যাকুরেসিতে বট মাঝের কলাম দখল করে, আপনার ৩-লাইনের হুমকি আটকে দেয় এবং ডাবল-থ্রেট ট্র্যাপ তৈরি করে।"
+                    )
+                )
+            )
+        } else {
+            "Crown Connect Four • 7×6 Gravity Drop" to listOf(
+                GameRuleSection(
+                    "Gameplay Rules",
+                    listOf(
+                        "Solar Gold drops first by choosing a column. Gravity pulls each disc down into the lowest empty slot in that column.",
+                        "Connect 4 of your own discs in a row — horizontally, vertically, or diagonally — to claim instant victory!"
+                    )
+                ),
+                GameRuleSection(
+                    "Bot Strategy",
+                    listOf(
+                        "At high accuracy, the Alpha-Beta Grandmaster bot dominates the center column, blocks 3-in-a-row threats, and sets up double-threat traps."
+                    )
+                )
+            )
+        }
+
         ArenaGameId.SHOLO_GUTI -> if (isBn) {
             "ষোল গুটি 3D • বাংলার ঐতিহ্যবাহী ৩৭-পয়েন্ট স্ট্র্যাটেজি গেম" to listOf(
                 GameRuleSection(
@@ -400,6 +465,44 @@ data class GameUiStrings(
             )
         }
 
+        ArenaGameId.BALL_POOL -> if (isBn) {
+            "৮-বল পুল 3D • প্রো বিলিয়ার্ডস ও মাল্টিপ্লেয়ার নিয়ম" to listOf(
+                GameRuleSection(
+                    "সলিড (১–৭) বনাম স্ট্রাইপ (৯–১৫)",
+                    listOf(
+                        "ব্রেক শটের পর প্রথম যে খেলোয়াড় কোনো বৈধ বল পকেট করবে, তার গ্রুপ নির্ধারিত হয়ে যাবে (সলিড অথবা স্ট্রাইপ)।",
+                        "নিজের গ্রুপের ৭টি বল পকেট করার পর কালো ৮-নম্বর বল পকেট করলেই তাৎক্ষণিক বিজয়!"
+                    )
+                ),
+                GameRuleSection(
+                    "কিউ কন্ট্রোল ও ফাউল (Ball-in-Hand)",
+                    listOf(
+                        "টেবিলের যেকোনো জায়গায় পেছনে টেনে কিউ স্টিকের দিক ও পাওয়ার সেট করে ছেড়ে দিন।",
+                        "সাদা কিউ বল পকেটে পড়ে গেলে ফাউল হবে এবং প্রতিপক্ষ টেবিলের যেকোনো জায়গায় ট্যাপ করে কিউ বল বসাতে পারবে।",
+                        "নিজের সব বল শেষ হওয়ার আগেই ৮-নম্বর বল পকেট করলে প্রতিপক্ষ জিতে যাবে!"
+                    )
+                )
+            )
+        } else {
+            "8-Ball Pool 3D • Pro Billiards & Multiplayer Rules" to listOf(
+                GameRuleSection(
+                    "Solids (1–7) vs Stripes (9–15)",
+                    listOf(
+                        "The table starts open. Pocketing the first legal object ball claims Solids (1–7) or Stripes (9–15) for that player.",
+                        "Clear all 7 balls of your assigned group, then cleanly pocket the black 8-Ball to win the match!"
+                    )
+                ),
+                GameRuleSection(
+                    "Cue Controls & Scratch Fouls",
+                    listOf(
+                        "Drag backwards anywhere on the table to aim the laser guide and cue stick, then release to strike.",
+                        "Pocketing the white Cue Ball is a scratch foul, granting the opponent Ball-in-Hand (tap anywhere on the felt to place).",
+                        "Pocketing the 8-Ball early or scratching on the 8-Ball hands instant victory to the opponent."
+                    )
+                )
+            )
+        }
+
         ArenaGameId.CARROM -> if (isBn) {
             "ক্যারম বোর্ড 3D • প্রফেশনাল ও টুর্নামেন্ট খেলার নিয়মাবলী" to listOf(
                 GameRuleSection(
@@ -457,50 +560,50 @@ data class GameUiStrings(
         }
 
         ArenaGameId.SNAKES_LADDERS -> if (isBn) {
-            "সাপ-লুডু 3D • ক্লাসিক ১০০-ঘরের বোর্ড ও খেলার নিয়মাবলী" to listOf(
+            "আয়রন ক্রাউন সিটাডেল • হার্ডকোর ৩-হিরো স্ট্র্যাটেজি বোর্ড" to listOf(
                 GameRuleSection(
-                    "মূল নিয়ম ও লক্ষ্য",
+                    "মূল লক্ষ্য ও গার্ডিয়ান গেট #৫৬",
                     listOf(
-                        "বোর্ডে ১ থেকে ১০০ পর্যন্ত ঘর রয়েছে। ১ নম্বর ঘর থেকে শুরু করে সবার আগে ১০০ নম্বর ঘরে পৌঁছানোই মূল লক্ষ্য।",
-                        "প্রত্যেক প্লেয়ার তাদের নির্ধারিত কর্নার থেকে ডাইস ক্লিক করে চাল দেবেন। ৬ পড়লে অতিরিক্ত আরেকটি চাল পাওয়া যাবে।"
+                        "৮×৮ (৬৪-টাইল) হার্ডকোর এরিনায় ৩টি হিরো (I, II, III) নিয়ে লড়াই করুন। সবার আগে ২টি হিরোকে ৬৪ নম্বর থ্রোনে নিন অথবা ২৬০ ক্রাউন পয়েন্ট অর্জন করুন।",
+                        "🏰 টাইল #৫৬ হলো আয়রন গার্ডিয়ান গেট! 🛡️ শিল্ড ছাড়া গেট #৫৬ পার হতে গেলে হিরো ৫ ঘর পিছিয়ে যাবে এবং -১০ পয়েন্ট কাটবে।"
                     )
                 ),
                 GameRuleSection(
-                    "মই ও সাপ",
+                    "গোপন অ্যাম্বুশ মাইন ও ৪টি পাওয়ার কার্ড",
                     listOf(
-                        "কোনো গুটি মইয়ের নিচের ঘরে পৌঁছালে সরাসরি মই বেয়ে ওপরের ঘরে উঠে যাবে।",
-                        "কোনো গুটি সাপের মুখে পড়লে সরাসরি সাপের লেজের নিচের ঘরে নেমে যাবে।",
-                        "১০০ ঘরে পৌঁছানোর জন্য অবিকল সঠিক সংখ্যা ডাইসে পড়তে হবে।"
+                        "💣 প্রতিটি প্লেয়ারের ২টি গোপন অ্যাম্বুশ মাইন থাকে — শত্রু আপনার মাইনে পা দিলে সে ৮ ঘর ছিটকে যাবে (-১৫ পয়েন্ট) আর আপনি পাবেন +২০ পয়েন্ট!",
+                        "⚡ +২ ড্যাশ, 🛡️ এজিয়াস শিল্ড (গেট ও মাইন ভাঙতে) এবং 🌀 ব্লিঙ্ক সোয়াপ কার্ড কৌশলগত মুহূর্তে ব্যবহার করুন!"
                     )
                 ),
                 GameRuleSection(
-                    "৫টি গেম মোড",
+                    "ডুয়াল ডাইস ড্রাফ্ট ও ক্যাপচার",
                     listOf(
-                        "অফলাইন পাস অ্যান্ড প্লে, স্মার্ট রোবট এআই ম্যাচ, বন্ধুদের সাথে প্রাইভেট রুম কোড শেয়ার, অনলাইন মাল্টিপ্লেয়ার ও ওয়ালেট টুর্নামেন্ট।"
+                        "প্রতি টার্নে Die A, Die B অথবা A+B যোগফল বেছে যেকোনো হিরোকে চালান। ৬টি 🔥 লাভা ট্র্যাপ এড়িয়ে চলুন এবং মাত্র ৪টি 🛡️ সেফ ঘর দখল করুন।",
+                        "⚔️ শত্রু হিরো ক্যাপচার করলে সে চেকপয়েন্টে ফেরত যাবে এবং আপনি +৩৫ পয়েন্ট ও বোনাস টার্ন পাবেন।"
                     )
                 )
             )
         } else {
-            "Snakes & Ladders 3D • Rules & Gameplay" to listOf(
+            "Iron Crown Citadel • Hardcore 3-Hero Siege Strategy" to listOf(
                 GameRuleSection(
-                    "Objective & Movement",
+                    "Victory & Guardian Gate #56",
                     listOf(
-                        "The board consists of 100 squares from 1 to 100. First player to reach square 100 wins.",
-                        "Each player rolls their dedicated 3D corner dice on their turn. Rolling a 6 grants a bonus turn."
+                        "Command 3 Heroes (I, II, III) across an 8×8 hardcore Citadel. Crown 2 Heroes on Tile #64 (exact roll) OR reach 260 Crown Points first.",
+                        "🏰 Tile #56 is the Iron Guardian Gate! Crossing it without an 🛡️ Aegis Shield repels your Hero -5 tiles and costs -10 points."
                     )
                 ),
                 GameRuleSection(
-                    "Snakes & Ladders",
+                    "Hidden Ambush Mines & 4 Tactical Cards",
                     listOf(
-                        "Landing on a ladder bottom transports your token directly to the ladder top.",
-                        "Landing on a snake head slides your token down to the snake tail.",
-                        "Exact roll required to reach tile 100."
+                        "💣 Each player starts with 2 Hidden Ambush Mines — invisible to rivals! Enemy Heroes stepping on your mine get blasted back -8 tiles (-15 pts) and grant you +20 pts!",
+                        "Combine ⚡ +2 Dash, 🛡️ Aegis Shield (breaches Gate #56 & defuses mines), and 🌀 Blink Swap to crush opponents."
                     )
                 ),
                 GameRuleSection(
-                    "5 Game Modes",
+                    "Dual-Dice Tactical Draft & Captures",
                     listOf(
-                        "Supports Offline Pass & Play, Smart Bot AI, Private Rooms with Friends, Online Multiplayer, and Coin Tournaments."
+                        "Roll 2 Dice each turn and pick Die A, Die B, or Sum (A+B) for any Hero. Dodge 6 deadly 🔥 Lava Traps with only 4 🛡️ Safe Sanctuaries!",
+                        "⚔️ Capture unshielded enemy Heroes to knock them back to their checkpoint (+35 pts & Bonus Turn)."
                     )
                 )
             )
@@ -555,6 +658,108 @@ data class GameUiStrings(
                 )
             )
         }
+
+        ArenaGameId.STRIKE_ARENA -> if (isBn) {
+            "ফিনপ্লে স্ট্রাইক এরিনা • ৬-প্লেয়ার ২ডি জেটপ্যাক শুটার, ব্লুটুথ কাস্টম, অনলাইন ও ভয়েস চ্যাট" to listOf(
+                GameRuleSection(
+                    "৬ জন একসাথে মাল্টিপ্লেয়ার ও ব্লুটুথ কাস্টম ম্যাচ",
+                    listOf(
+                        "এক ম্যাচে সর্বোচ্চ ৬ জন খেলোয়াড় একসাথে খেলতে পারবেন (Free-For-All এবং 3v3 Team Deathmatch)।",
+                        "পাশের বন্ধুদের সাথে ইন্টারনেট ছাড়াই Bluetooth 6P Squad দিয়ে কাস্টম ম্যাচ খেলুন অথবা অনলাইন রুম কোড ও টুর্নামেন্টে জয়েন করুন!"
+                    )
+                ),
+                GameRuleSection(
+                    "২ডি জেটপ্যাক ফিজিক্স, ২১টি অস্ত্র ও কাস্টম HUD",
+                    listOf(
+                        "বাম জয়স্টিক দিয়ে মুভ করুন, ডান ৩৬০° জয়স্টিক দিয়ে এইম ও ফায়ার করুন এবং জেটপ্যাক থ্রাস্টার দিয়ে আকাশে উড়ে লড়াই করুন।",
+                        "AK-47, M4A1, AWM স্নাইপার, শটগান, RPG রকেট লঞ্চার, ফ্লেমথ্রোয়ার, প্লাজমা গান ও গ্রেনেড ব্যবহার করুন।",
+                        "Custom HUD Editor দিয়ে যেকোনো বাটন ড্র্যাগ, রিসাইজ, অপাসিটি পরিবর্তন ও ৩টি প্রোফাইলে সেভ করুন।"
+                    )
+                ),
+                GameRuleSection(
+                    "Agora লাইভ ভয়েস চ্যাট ও টুর্নামেন্ট রিওয়ার্ড",
+                    listOf(
+                        "ম্যাচের ভেতরেই Agora রিয়েল-টাইম ভয়েস চ্যাট (All Players, Team Only, Push-To-Talk এবং স্পিকিং ইন্ডিকেটর) রয়েছে।",
+                        "প্রতিটি কিল ও বিজয়ের জন্য সরাসরি ওয়ালেটে কয়েন ও টুর্নামেন্ট প্রাইজ পুল জিতুন!"
+                    )
+                )
+            )
+        } else {
+            "FinPlay Strike Arena • 6-Player 2D Jetpack Shooter, Bluetooth Squad, Online & Agora Voice" to listOf(
+                GameRuleSection(
+                    "Max 6 Players Per Match (Online, Bluetooth & Tournament)",
+                    listOf(
+                        "Battle with up to 6 soldiers simultaneously in Free-For-All (6P) or 3v3 Team Deathmatch (Red vs Blue).",
+                        "Host or join a nearby friend match via Bluetooth RFCOMM (up to 6 players), join real-time Online Cloud Rooms, or compete in Play & Earn Tournaments."
+                    )
+                ),
+                GameRuleSection(
+                    "2D Jetpack Physics, 21 Weapons & Custom HUD Editor",
+                    listOf(
+                        "Use the left stick to move, the right 360° stick to aim and auto-fire, and the Jetpack Thruster button to fly across 7 multi-level maps.",
+                        "Unlock 21 weapons across 9 categories (Pistols, Dual Wield, SMGs, Assault Rifles, Shotguns, Snipers, LMG, RPG-7, Flamethrower, Plasma Railgun, Machete & Grenades).",
+                        "Open the Custom HUD Editor anytime to drag, resize, change opacity, or switch between 3 saved control profiles."
+                    )
+                ),
+                GameRuleSection(
+                    "Agora Live Voice Chat & Character Studio",
+                    listOf(
+                        "Includes real-time Agora Voice Chat with All Players, Team Only, and Party channels plus Push-To-Talk and individual player mute.",
+                        "Customize 16 character appearance slots with 23 smooth 2D combat animations."
+                    )
+                )
+            )
+        }
+
+        ArenaGameId.CAR_RACING -> if (isBn) {
+            "অ্যাপেক্স ফিউরি 3D রেসিং • ৩D হাইওয়ে কমব্যাট, ৪ ক্যামেরা অ্যাঙ্গেল, গান ও রকেট এবং কয়েন রিপেয়ার" to listOf(
+                GameRuleSection(
+                    "৩D বাঁকানো হাইওয়ে ও ৪টি লাইভ ক্যামেরা অ্যাঙ্গেল",
+                    listOf(
+                        "গাড়ি চালানোর সময় ২ কিমি, ৫ কিমি বা ১০ কিমি দূরত্ব বেছে নিন। রাস্তায় বাঁক, উঁচু-নিচু ঢাল, কংক্রিট ব্যারিয়ার, কোণ, অয়েল স্লিক, ফুয়েল ব্যারেল ও নাইট্রো প্যাড আসবে।",
+                        "ড্রাইভিং অবস্থায় HUD থেকে সাথে সাথে ৪টি ক্যামেরা (CHASE, HOOD, COCKPIT, DRONE) পরিবর্তন করা যায়।"
+                    )
+                ),
+                GameRuleSection(
+                    "গেম শপ থেকে গান ও রকেট লঞ্চার",
+                    listOf(
+                        "গেম শপ থেকে শক্তিশালী রেসিং কার, Twin Vulcan / Plasma Gun এবং Viper / Hellfire Rocket Launcher কিনুন ও ইকুইপ করুন।",
+                        "প্রতিপক্ষের গাড়ি ও রাস্তার বাধা গুঁড়িয়ে দিয়ে সবার আগে ফিনিশ লাইনে পৌঁছান!"
+                    )
+                ),
+                GameRuleSection(
+                    "গাড়ি ড্যামেজ ও কয়েন রিপেয়ার সিস্টেম (৬P প্যারালাল সেশন)",
+                    listOf(
+                        "দুর্ঘটনা বা রকেট আক্রমণে গাড়ির HP কমে গেলে গেম কয়েন খরচ করে পিট গ্যারেজে ১০০% মেরামত করে আবার রেসে নামা যাবে।",
+                        "প্রতি অনলাইন/ব্লুটুথ সেশনে সর্বোচ্চ ৬ জন একসাথে রেস করতে পারবেন; একটি সেশন পূর্ণ হলে অটোমেটিক Session #2, #3 খুলে যাবে।"
+                    )
+                )
+            )
+        } else {
+            "Apex Fury 3D Racing • 3D Winding Highway Combat, 4 Cameras, Shop Weapons & Coin Repair" to listOf(
+                GameRuleSection(
+                    "Winding 3D Highway, Distance & 4 Live Cameras",
+                    listOf(
+                        "Select 2 KM Sprint, 5 KM Highway, or 10 KM Endurance tracks packed with S-curves, elevation hills, barriers, oil slicks, explosive barrels, traffic vans, and nitro pads.",
+                        "Switch seamlessly between 4 live camera angles mid-race: CHASE, HOOD, COCKPIT, and DRONE."
+                    )
+                ),
+                GameRuleSection(
+                    "Game Shop Cars, Mounted Guns & Rocket Launchers",
+                    listOf(
+                        "Unlock and equip high-speed Car Bodies, Vulcan / Plasma Guns, and Viper / Hellfire Rocket Launchers from the Game Armory Shop.",
+                        "Blast rivals and roadblocks mid-race while steering left/right with auto-gas, brake, and nitro boost."
+                    )
+                ),
+                GameRuleSection(
+                    "Car Durability, Coin Repair & 6-Player Parallel Sessions",
+                    listOf(
+                        "Collision and combat damage persists on your chassis HP. Spend earned Game Coins in the Pit Garage or Shop to repair your car back to 100% HP.",
+                        "Play Offline vs AI, 6P Bluetooth Custom Squad, Online Cloud Multiplayer, or Cash Tournaments with Agora Voice Chat. Full 6-player sessions auto-open parallel Session #2, #3!"
+                    )
+                )
+            )
+        }
     }
 }
 
@@ -563,7 +768,7 @@ fun gameStringsFor(language: AppLanguage): GameUiStrings = if (language == AppLa
         isBn = true,
         arenaBannerTitle = "✦ Play & Earn • ডুয়াল ওয়ালেট এরিনা ✦",
         arenaBannerDesc = "টুর্নামেন্টে হারলেও এন্ট্রি ফি ১০০% গেম ওয়ালেটে ক্যাশব্যাক! অফলাইন বট বা অনলাইন ফ্রেন্ডসদের সাথে খেলুন।",
-        arenaHeaderSubtitle = "৭টি প্রিমিয়াম ৩D গেম • অনলাইন ফ্রেন্ডস • ডুয়াল ওয়ালেট ও আর্মরি",
+        arenaHeaderSubtitle = "৮টি প্রিমিয়াম ৩D গেম • অনলাইন ফ্রেন্ডস • ডুয়াল ওয়ালেট ও আর্মরি",
         playNow = "এখনই খেলুন",
         rules = "নিয়ম",
         newMatch = "নতুন ম্যাচ",
@@ -593,6 +798,12 @@ fun gameStringsFor(language: AppLanguage): GameUiStrings = if (language == AppLa
         capturedLabel = "ক্যাপচার:",
         movesLabel = "চাল:",
         advantageLabel = "অগ্রগতি:",
+        connectFourSolarWins = "🏆 সোলার গোল্ড জয়ী! (৪-ইন-এ-রো)",
+        connectFourCrimsonWins = "🏆 ক্রিমসন রুবি জয়ী! (৪-ইন-এ-রো)",
+        connectFourDraw = "বোর্ড পূর্ণ — খেলা ড্র!",
+        solarGoldName = "সোলার গোল্ড",
+        crimsonRubyName = "ক্রিমসন রুবি",
+        tapColumnToDrop = "ডিস্ক ফেলতে কলাম ট্যাপ করুন",
         leaderboardTitle = "এরিনা লিডারবোর্ড",
         leaderboardSubtitle = "লোকাল রুম ডাটাবেজে সংরক্ষিত সর্বোচ্চ স্কোর ও জয়ের হার",
         totalMatchesLabel = "মোট ম্যাচ",
@@ -655,7 +866,7 @@ fun gameStringsFor(language: AppLanguage): GameUiStrings = if (language == AppLa
         isBn = false,
         arenaBannerTitle = "✦ Play & Earn • Dual Wallet Arena ✦",
         arenaBannerDesc = "Lose a paid tournament? 100% of your entry fee goes straight into your Game Wallet! Play Bots or Online Friends.",
-        arenaHeaderSubtitle = "7 Pro 3D Games • Online Friends • Dual Wallets & Armory",
+        arenaHeaderSubtitle = "8 Pro 3D Games • Online Friends • Dual Wallets & Armory",
         playNow = "Play Now",
         rules = "Rules",
         newMatch = "New Match",
@@ -685,6 +896,12 @@ fun gameStringsFor(language: AppLanguage): GameUiStrings = if (language == AppLa
         capturedLabel = "Captured:",
         movesLabel = "Moves:",
         advantageLabel = "Advantage:",
+        connectFourSolarWins = "🏆 Solar Gold Wins! (4-in-a-Row)",
+        connectFourCrimsonWins = "🏆 Crimson Ruby Wins! (4-in-a-Row)",
+        connectFourDraw = "Board Full — Match Draw!",
+        solarGoldName = "Solar Gold",
+        crimsonRubyName = "Crimson Ruby",
+        tapColumnToDrop = "Tap a column to drop",
         leaderboardTitle = "Arena Leaderboard",
         leaderboardSubtitle = "High scores & win rates persisted locally via Room",
         totalMatchesLabel = "Matches",

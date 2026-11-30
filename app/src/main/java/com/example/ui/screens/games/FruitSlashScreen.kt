@@ -82,7 +82,7 @@ fun FruitSlashScreen(
         currentOnExit()
     }
 
-    val bridge = remember {
+    val bridge: FruitSlashWebBridge = remember<FruitSlashWebBridge> {
         FruitSlashWebBridge(
             getOnRecordMatch = { currentOnRecordMatch },
             getOnExit = { currentOnExit }
@@ -112,7 +112,6 @@ fun FruitSlashScreen(
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         allowFileAccess = true
-                        databaseEnabled = true
                         cacheMode = WebSettings.LOAD_DEFAULT
                         useWideViewPort = true
                         loadWithOverviewMode = true

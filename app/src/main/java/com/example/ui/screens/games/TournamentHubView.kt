@@ -357,11 +357,13 @@ fun TournamentHubView(
                 "FREE_FIRE" to "Free Fire",
                 "LUDO" to (if (isBn) "লুডু ২–৫P" else "Ludo 2–5P"),
                 "SHOLO_GUTI" to (if (isBn) "ষোল গুটি" else "Sholo Guti"),
-                "SNAKES_LADDERS" to (if (isBn) "সাপ-লুডু" else "Snakes & Ladders"),
+                "SNAKES_LADDERS" to (if (isBn) "ক্রাউন কনকোয়েস্ট" else "Crown Conquest"),
                 "CARROM" to (if (isBn) "ক্যারম 3D" else "Carrom 3D"),
                 "CHESS" to (if (isBn) "দাবা" else "Chess"),
                 "FRUIT_SLASH" to (if (isBn) "ফ্রুট স্ল্যাশ" else "Fruit Slash"),
-                "WAR_LAND" to (if (isBn) "ওয়ার ল্যান্ড" else "War Land")
+                "WAR_LAND" to (if (isBn) "ওয়ার ল্যান্ড" else "War Land"),
+                "STRIKE_ARENA" to (if (isBn) "স্ট্রাইক এরিনা ৬P" else "Strike Arena 6P"),
+                "CAR_RACING" to (if (isBn) "কার রেসিং ৩D" else "Apex Fury 3D")
             )
             Row(
                 modifier = Modifier
@@ -929,7 +931,7 @@ fun TournamentHubView(
                         )
                     }
                     Text(
-                        "Entry Fee: ৳${item.entryFee.toInt()} • 1st Prize: ৳${joinEstimate.firstPlacePrize.toInt()} (${String.format("%.1fx", joinEstimate.returnMultiplier)}) • Balance: ৳${(wallet.tournamentBalance + wallet.winningBalance).toInt()}",
+                        "Entry Fee: ৳${item.entryFee.toInt()} • 1st Prize: ৳${joinEstimate.firstPlacePrize.toInt()} (${String.format(java.util.Locale.US, "%.1fx", joinEstimate.returnMultiplier)}) • Balance: ৳${(wallet.tournamentBalance + wallet.winningBalance).toInt()}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

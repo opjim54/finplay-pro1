@@ -21,10 +21,14 @@ enum class TournamentGameType(val wireValue: String, val displayName: String) {
     EFOOTBALL("EFOOTBALL", "eFootball"),
     ESPORTS("ESPORTS", "Esports"),
     CARROM("CARROM", "Carrom 3D"),
+    BALL_POOL("BALL_POOL", "8-Ball Pool 3D"),
+    CONNECT_FOUR("CONNECT_FOUR", "Crown Connect Four"),
     SHOLO_GUTI("SHOLO_GUTI", "Sholo Guti (16 Beads)"),
-    SNAKES_LADDERS("SNAKES_LADDERS", "Snakes & Ladders 3D"),
+    SNAKES_LADDERS("SNAKES_LADDERS", "Crown Conquest 3D"),
     FRUIT_SLASH("FRUIT_SLASH", "Fruit Slash 3D"),
-    WAR_LAND("WAR_LAND", "WarLand 3D");
+    WAR_LAND("WAR_LAND", "WarLand 3D"),
+    STRIKE_ARENA("STRIKE_ARENA", "FinPlay Strike Arena"),
+    CAR_RACING("CAR_RACING", "Apex Fury 3D Racing");
 
     companion object {
         val ALLOWED_WIRE_VALUES: Set<String> = entries.map { it.wireValue }.toSet()

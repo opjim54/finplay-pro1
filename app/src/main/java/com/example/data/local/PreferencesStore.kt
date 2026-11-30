@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.backup.BackupPreferencesSnapshot
+import com.example.data.backup.BackupScheduleFrequency
 import com.example.i18n.AppLanguage
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -36,17 +37,30 @@ data class UserPreferencesState(
     val pendingCloudSync: Boolean = false,
     val lastDriveBackupAt: Long = 0L,
     val lastDriveBackupStatus: String = "",
+    val lastBackupSizeBytes: Long = 0L,
+    val lastBackupContentHash: String = "",
+    val lastBackupFileId: String = "",
+    val lastBackupError: String = "",
+    val nextScheduledBackupAt: Long = 0L,
     val autoBackupOnNewData: Boolean = true,
     val dailyAutoBackupEnabled: Boolean = true,
+    val backupScheduleFrequency: BackupScheduleFrequency = BackupScheduleFrequency.DAILY,
+    val backupRetentionCount: Int = 10,
+    val backupEncryptionEnabled: Boolean = false,
+    val backupPassphraseHint: String = "",
+    val cachedDriveHistoryJson: String = "[]",
     val notificationsEnabled: Boolean = true,
     val budgetWarningsEnabled: Boolean = true,
     val savingsRemindersEnabled: Boolean = true,
     val monthlyReportReminderEnabled: Boolean = true,
     val billRemindersEnabled: Boolean = true,
-    val aiAutoFailoverEnabled: Boolean = true
+    val aiAutoFailoverEnabled: Boolean = true,
+    val taskAlertSoundPath: String = "",
+    val taskAlertSoundName: String = "I See You Siren (Default)"
 )
 
-class PreferencesStore(private val context: Context) {
+class PreferencesStore(context: Context) {
+    private val prefsDataStore: DataStore<Preferences> = context.applicationContext.dataStore
     private object Keys {
         val CURRENT_USER_ID = longPreferencesKey("current_user_id")
         val ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
@@ -65,8 +79,18 @@ class PreferencesStore(private val context: Context) {
         val PENDING_CLOUD_SYNC = booleanPreferencesKey("pending_cloud_sync")
         val LAST_DRIVE_BACKUP_AT = longPreferencesKey("last_drive_backup_at")
         val LAST_DRIVE_BACKUP_STATUS = stringPreferencesKey("last_drive_backup_status")
+        val LAST_BACKUP_SIZE_BYTES = longPreferencesKey("last_backup_size_bytes")
+        val LAST_BACKUP_CONTENT_HASH = stringPreferencesKey("last_backup_content_hash")
+        val LAST_BACKUP_FILE_ID = stringPreferencesKey("last_backup_file_id")
+        val LAST_BACKUP_ERROR = stringPreferencesKey("last_backup_error")
+        val NEXT_SCHEDULED_BACKUP_AT = longPreferencesKey("next_scheduled_backup_at")
         val AUTO_BACKUP_ON_NEW_DATA = booleanPreferencesKey("auto_backup_on_new_data")
         val DAILY_AUTO_BACKUP = booleanPreferencesKey("daily_auto_backup")
+        val BACKUP_SCHEDULE_FREQUENCY = stringPreferencesKey("backup_schedule_frequency")
+        val BACKUP_RETENTION_COUNT = intPreferencesKey("backup_retention_count")
+        val BACKUP_ENCRYPTION_ENABLED = booleanPreferencesKey("backup_encryption_enabled")
+        val BACKUP_PASSPHRASE_HINT = stringPreferencesKey("backup_passphrase_hint")
+        val CACHED_DRIVE_HISTORY_JSON = stringPreferencesKey("cached_drive_history_json")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val BUDGET_WARNINGS = booleanPreferencesKey("budget_warnings")
         val SAVINGS_REMINDERS = booleanPreferencesKey("savings_reminders")
@@ -75,9 +99,16 @@ class PreferencesStore(private val context: Context) {
         val LAST_SAVINGS_REMINDER_DAY = stringPreferencesKey("last_savings_reminder_day")
         val LAST_MONTHLY_REPORT_MONTH = stringPreferencesKey("last_monthly_report_month")
         val AI_AUTO_FAILOVER = booleanPreferencesKey("ai_auto_failover")
+        val TASK_ALERT_SOUND_PATH = stringPreferencesKey("task_alert_sound_path")
+        val TASK_ALERT_SOUND_NAME = stringPreferencesKey("task_alert_sound_name")
     }
 
-    val state: Flow<UserPreferencesState> = context.dataStore.data.map { prefs ->
+    val state: Flow<UserPreferencesState> = prefsDataStore.data.map { prefs ->
+        val legacyDaily = prefs[Keys.DAILY_AUTO_BACKUP] ?: true
+        val scheduleFreq = BackupScheduleFrequency.fromName(
+            prefs[Keys.BACKUP_SCHEDULE_FREQUENCY],
+            legacyDailyFallback = legacyDaily
+        )
         UserPreferencesState(
             currentUserId = prefs[Keys.CURRENT_USER_ID] ?: -1L,
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID] ?: 1L,
@@ -98,21 +129,35 @@ class PreferencesStore(private val context: Context) {
             pendingCloudSync = prefs[Keys.PENDING_CLOUD_SYNC] ?: false,
             lastDriveBackupAt = prefs[Keys.LAST_DRIVE_BACKUP_AT] ?: 0L,
             lastDriveBackupStatus = prefs[Keys.LAST_DRIVE_BACKUP_STATUS] ?: "",
+            lastBackupSizeBytes = prefs[Keys.LAST_BACKUP_SIZE_BYTES] ?: 0L,
+            lastBackupContentHash = prefs[Keys.LAST_BACKUP_CONTENT_HASH] ?: "",
+            lastBackupFileId = prefs[Keys.LAST_BACKUP_FILE_ID] ?: "",
+            lastBackupError = prefs[Keys.LAST_BACKUP_ERROR] ?: "",
+            nextScheduledBackupAt = prefs[Keys.NEXT_SCHEDULED_BACKUP_AT] ?: 0L,
             autoBackupOnNewData = prefs[Keys.AUTO_BACKUP_ON_NEW_DATA] ?: true,
-            dailyAutoBackupEnabled = prefs[Keys.DAILY_AUTO_BACKUP] ?: true,
+            dailyAutoBackupEnabled = scheduleFreq != BackupScheduleFrequency.OFF,
+            backupScheduleFrequency = scheduleFreq,
+            backupRetentionCount = (prefs[Keys.BACKUP_RETENTION_COUNT] ?: 10).coerceIn(3, 50),
+            backupEncryptionEnabled = prefs[Keys.BACKUP_ENCRYPTION_ENABLED] ?: false,
+            backupPassphraseHint = prefs[Keys.BACKUP_PASSPHRASE_HINT] ?: "",
+            cachedDriveHistoryJson = prefs[Keys.CACHED_DRIVE_HISTORY_JSON] ?: "[]",
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             budgetWarningsEnabled = prefs[Keys.BUDGET_WARNINGS] ?: true,
             savingsRemindersEnabled = prefs[Keys.SAVINGS_REMINDERS] ?: true,
             monthlyReportReminderEnabled = prefs[Keys.MONTHLY_REPORT_REMINDER] ?: true,
             billRemindersEnabled = prefs[Keys.BILL_REMINDERS] ?: true,
-            aiAutoFailoverEnabled = prefs[Keys.AI_AUTO_FAILOVER] ?: true
+            aiAutoFailoverEnabled = prefs[Keys.AI_AUTO_FAILOVER] ?: true,
+            taskAlertSoundPath = prefs[Keys.TASK_ALERT_SOUND_PATH] ?: "",
+            taskAlertSoundName = prefs[Keys.TASK_ALERT_SOUND_NAME]
+                ?.takeIf { it.isNotBlank() }
+                ?: "I See You Siren (Default)"
         )
     }
 
     suspend fun getSnapshot(): UserPreferencesState = state.first()
 
     suspend fun setSession(userId: Long, remember: Boolean, isAdmin: Boolean = false) {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             it[Keys.CURRENT_USER_ID] = userId
             it[Keys.REMEMBER_SESSION] = remember
             it[Keys.IS_ADMIN_SESSION] = isAdmin
@@ -120,32 +165,32 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setActiveProfileId(profileId: Long) {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             it[Keys.ACTIVE_PROFILE_ID] = profileId
         }
     }
 
     suspend fun clearSession() {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             it[Keys.CURRENT_USER_ID] = -1L
             it[Keys.IS_ADMIN_SESSION] = false
         }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
-        context.dataStore.edit { it[Keys.LANGUAGE] = language.code }
+        prefsDataStore.edit { it[Keys.LANGUAGE] = language.code }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        prefsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     suspend fun setCurrencyCode(code: String) {
-        context.dataStore.edit { it[Keys.CURRENCY_CODE] = code }
+        prefsDataStore.edit { it[Keys.CURRENCY_CODE] = code }
     }
 
     suspend fun setPin(enabled: Boolean, hash: String = "", salt: String = "", pinLength: Int = 4) {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             it[Keys.PIN_ENABLED] = enabled
             if (hash.isNotEmpty()) {
                 it[Keys.PIN_HASH] = hash
@@ -156,11 +201,11 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
+        prefsDataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
     }
 
     suspend fun setConnectedGmail(email: String) {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             if (email.isNotBlank()) {
                 it[Keys.CONNECTED_GMAIL] = email
             }
@@ -168,39 +213,127 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setDriveConnection(email: String, authorized: Boolean) {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             if (email.isNotBlank()) it[Keys.CONNECTED_GMAIL] = email
             it[Keys.DRIVE_AUTHORIZED] = authorized
+            if (authorized) {
+                it[Keys.LAST_BACKUP_ERROR] = ""
+            }
         }
     }
 
     suspend fun clearDriveConnection() {
-        context.dataStore.edit {
+        prefsDataStore.edit {
             it[Keys.CONNECTED_GMAIL] = ""
             it[Keys.DRIVE_AUTHORIZED] = false
             it[Keys.PENDING_CLOUD_SYNC] = false
             it[Keys.LAST_DRIVE_BACKUP_STATUS] = ""
+            it[Keys.LAST_BACKUP_CONTENT_HASH] = ""
+            it[Keys.LAST_BACKUP_FILE_ID] = ""
+            it[Keys.LAST_BACKUP_ERROR] = ""
+            it[Keys.CACHED_DRIVE_HISTORY_JSON] = "[]"
         }
     }
 
     suspend fun setPendingCloudSync(pending: Boolean) {
-        context.dataStore.edit { it[Keys.PENDING_CLOUD_SYNC] = pending }
+        prefsDataStore.edit { it[Keys.PENDING_CLOUD_SYNC] = pending }
     }
 
-    suspend fun setDriveBackupStatus(timestamp: Long, status: String, pending: Boolean? = null) {
-        context.dataStore.edit {
+    suspend fun setDriveBackupStatus(
+        timestamp: Long,
+        status: String,
+        pending: Boolean? = null,
+        sizeBytes: Long? = null,
+        contentHash: String? = null,
+        fileId: String? = null,
+        errorMessage: String? = null
+    ) {
+        prefsDataStore.edit {
             if (timestamp > 0L) it[Keys.LAST_DRIVE_BACKUP_AT] = timestamp
             it[Keys.LAST_DRIVE_BACKUP_STATUS] = status
             pending?.let { p -> it[Keys.PENDING_CLOUD_SYNC] = p }
+            sizeBytes?.let { sz -> it[Keys.LAST_BACKUP_SIZE_BYTES] = sz.coerceAtLeast(0L) }
+            contentHash?.let { h -> it[Keys.LAST_BACKUP_CONTENT_HASH] = h }
+            fileId?.let { fid -> it[Keys.LAST_BACKUP_FILE_ID] = fid }
+            if (errorMessage != null) {
+                it[Keys.LAST_BACKUP_ERROR] = errorMessage
+            } else if (timestamp > 0L && pending == false) {
+                it[Keys.LAST_BACKUP_ERROR] = ""
+            }
+        }
+    }
+
+    suspend fun setLastBackupError(errorMessage: String) {
+        prefsDataStore.edit { it[Keys.LAST_BACKUP_ERROR] = errorMessage }
+    }
+
+    suspend fun recordBackupUploadMetadata(
+        sizeBytes: Long,
+        contentHash: String,
+        fileId: String
+    ) {
+        prefsDataStore.edit {
+            it[Keys.LAST_BACKUP_SIZE_BYTES] = sizeBytes.coerceAtLeast(0L)
+            it[Keys.LAST_BACKUP_CONTENT_HASH] = contentHash
+            it[Keys.LAST_BACKUP_FILE_ID] = fileId
+            it[Keys.LAST_BACKUP_ERROR] = ""
         }
     }
 
     suspend fun setAutoBackupOnNewData(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_BACKUP_ON_NEW_DATA] = enabled }
+        prefsDataStore.edit { it[Keys.AUTO_BACKUP_ON_NEW_DATA] = enabled }
     }
 
     suspend fun setDailyAutoBackupEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DAILY_AUTO_BACKUP] = enabled }
+        setBackupScheduleFrequency(
+            if (enabled) BackupScheduleFrequency.DAILY else BackupScheduleFrequency.OFF
+        )
+    }
+
+    suspend fun setBackupScheduleFrequency(frequency: BackupScheduleFrequency, nextRunAt: Long? = null) {
+        prefsDataStore.edit {
+            it[Keys.BACKUP_SCHEDULE_FREQUENCY] = frequency.name
+            it[Keys.DAILY_AUTO_BACKUP] = frequency != BackupScheduleFrequency.OFF
+            val computedNext = nextRunAt ?: when (frequency) {
+                BackupScheduleFrequency.OFF -> 0L
+                BackupScheduleFrequency.DAILY -> System.currentTimeMillis() + 24L * 60L * 60L * 1000L
+                BackupScheduleFrequency.WEEKLY -> System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L
+            }
+            it[Keys.NEXT_SCHEDULED_BACKUP_AT] = computedNext
+        }
+    }
+
+    suspend fun setNextScheduledBackupAt(timestamp: Long) {
+        prefsDataStore.edit { it[Keys.NEXT_SCHEDULED_BACKUP_AT] = timestamp.coerceAtLeast(0L) }
+    }
+
+    suspend fun setBackupRetentionCount(count: Int) {
+        prefsDataStore.edit { it[Keys.BACKUP_RETENTION_COUNT] = count.coerceIn(3, 50) }
+    }
+
+    suspend fun setBackupEncryptionConfig(enabled: Boolean, passphraseHint: String = "") {
+        prefsDataStore.edit {
+            it[Keys.BACKUP_ENCRYPTION_ENABLED] = enabled
+            it[Keys.BACKUP_PASSPHRASE_HINT] = if (enabled) passphraseHint.trim().take(80) else ""
+        }
+    }
+
+    suspend fun setCachedDriveHistoryJson(historyJson: String) {
+        prefsDataStore.edit { it[Keys.CACHED_DRIVE_HISTORY_JSON] = historyJson }
+    }
+
+    suspend fun resetBackupSettingsToDefault() {
+        val nextDaily = System.currentTimeMillis() + 24L * 60L * 60L * 1000L
+        prefsDataStore.edit {
+            it[Keys.AUTO_BACKUP_ON_NEW_DATA] = true
+            it[Keys.DAILY_AUTO_BACKUP] = true
+            it[Keys.BACKUP_SCHEDULE_FREQUENCY] = BackupScheduleFrequency.DAILY.name
+            it[Keys.NEXT_SCHEDULED_BACKUP_AT] = nextDaily
+            it[Keys.BACKUP_RETENTION_COUNT] = 10
+            it[Keys.BACKUP_ENCRYPTION_ENABLED] = false
+            it[Keys.BACKUP_PASSPHRASE_HINT] = ""
+            it[Keys.LAST_BACKUP_ERROR] = ""
+        }
     }
 
     suspend fun setNotificationSettings(
@@ -210,7 +343,7 @@ class PreferencesStore(private val context: Context) {
         monthlyReport: Boolean? = null,
         billReminders: Boolean? = null
     ) {
-        context.dataStore.edit { prefs ->
+        prefsDataStore.edit { prefs ->
             enabled?.let { prefs[Keys.NOTIFICATIONS_ENABLED] = it }
             budgetWarnings?.let { prefs[Keys.BUDGET_WARNINGS] = it }
             savingsReminders?.let { prefs[Keys.SAVINGS_REMINDERS] = it }
@@ -220,25 +353,43 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun getLastSavingsReminderDay(): String =
-        context.dataStore.data.map { it[Keys.LAST_SAVINGS_REMINDER_DAY] ?: "" }.first()
+        prefsDataStore.data.map { it[Keys.LAST_SAVINGS_REMINDER_DAY] ?: "" }.first()
 
     suspend fun setLastSavingsReminderDay(dayKey: String) {
-        context.dataStore.edit { it[Keys.LAST_SAVINGS_REMINDER_DAY] = dayKey }
+        prefsDataStore.edit { it[Keys.LAST_SAVINGS_REMINDER_DAY] = dayKey }
     }
 
     suspend fun getLastMonthlyReportMonth(): String =
-        context.dataStore.data.map { it[Keys.LAST_MONTHLY_REPORT_MONTH] ?: "" }.first()
+        prefsDataStore.data.map { it[Keys.LAST_MONTHLY_REPORT_MONTH] ?: "" }.first()
 
     suspend fun setLastMonthlyReportMonth(monthKey: String) {
-        context.dataStore.edit { it[Keys.LAST_MONTHLY_REPORT_MONTH] = monthKey }
+        prefsDataStore.edit { it[Keys.LAST_MONTHLY_REPORT_MONTH] = monthKey }
     }
 
     suspend fun setAiAutoFailoverEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AI_AUTO_FAILOVER] = enabled }
+        prefsDataStore.edit { it[Keys.AI_AUTO_FAILOVER] = enabled }
+    }
+
+    suspend fun setTaskAlertSound(path: String, displayName: String) {
+        prefsDataStore.edit {
+            it[Keys.TASK_ALERT_SOUND_PATH] = path
+            it[Keys.TASK_ALERT_SOUND_NAME] = displayName.ifBlank { "I See You Siren (Default)" }
+        }
+    }
+
+    suspend fun resetTaskAlertSoundToDefault() {
+        prefsDataStore.edit {
+            it[Keys.TASK_ALERT_SOUND_PATH] = ""
+            it[Keys.TASK_ALERT_SOUND_NAME] = "I See You Siren (Default)"
+        }
     }
 
     suspend fun restoreFromSnapshot(snapshot: BackupPreferencesSnapshot) {
-        context.dataStore.edit { prefs ->
+        val freq = BackupScheduleFrequency.fromName(
+            snapshot.backupScheduleFrequency,
+            legacyDailyFallback = snapshot.dailyAutoBackupEnabled
+        )
+        prefsDataStore.edit { prefs ->
             prefs[Keys.LANGUAGE] = snapshot.languageCode
             prefs[Keys.THEME_MODE] = runCatching {
                 ThemeMode.valueOf(snapshot.themeMode).name
@@ -251,7 +402,9 @@ class PreferencesStore(private val context: Context) {
                 prefs[Keys.CONNECTED_GMAIL] = snapshot.connectedGmail
             }
             prefs[Keys.AUTO_BACKUP_ON_NEW_DATA] = snapshot.autoBackupOnNewData
-            prefs[Keys.DAILY_AUTO_BACKUP] = snapshot.dailyAutoBackupEnabled
+            prefs[Keys.DAILY_AUTO_BACKUP] = freq != BackupScheduleFrequency.OFF
+            prefs[Keys.BACKUP_SCHEDULE_FREQUENCY] = freq.name
+            prefs[Keys.BACKUP_RETENTION_COUNT] = snapshot.backupRetentionCount.coerceIn(3, 50)
             prefs[Keys.NOTIFICATIONS_ENABLED] = snapshot.notificationsEnabled
             prefs[Keys.BUDGET_WARNINGS] = snapshot.budgetWarningsEnabled
             prefs[Keys.SAVINGS_REMINDERS] = snapshot.savingsRemindersEnabled

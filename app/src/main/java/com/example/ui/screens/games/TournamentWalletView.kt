@@ -279,8 +279,8 @@ fun TournamentWalletView(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (isBn) "ফায়ারস্টোর রিয়েল-টাইম সিঙ্ক: ${onlineAuth?.email}"
-                                else "Real-time Firestore sync active • ${onlineAuth?.email}",
+                                text = if (isBn) "ফায়ারস্টোর রিয়েল-টাইম সিঙ্ক: ${onlineAuth.email}"
+                                else "Real-time Firestore sync active • ${onlineAuth.email}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFA7F3D0)
                             )

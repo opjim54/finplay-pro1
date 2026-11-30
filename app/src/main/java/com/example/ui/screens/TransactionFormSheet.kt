@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.AccountEntity
@@ -70,8 +73,12 @@ import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionType
 import com.example.domain.DateTimeUtil
 import com.example.i18n.LocalStrings
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.ui.components.IconMapper
 import com.example.ui.components.localizedCategoryName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 import java.util.UUID
@@ -111,7 +118,7 @@ fun TransactionFormSheet(
         }
     }
 
-    var selectedCategoryId by remember {
+    var selectedCategoryId by remember(profileId, editingTransaction?.id) {
         mutableLongStateOf(
             editingTransaction?.categoryId
                 ?: filteredCategories.firstOrNull()?.id
@@ -119,16 +126,35 @@ fun TransactionFormSheet(
                 ?: 0L
         )
     }
-    var selectedAccountId by remember {
+    var selectedAccountId by remember(profileId, editingTransaction?.id) {
         mutableLongStateOf(editingTransaction?.accountId ?: accounts.firstOrNull()?.id ?: 0L)
     }
-    var targetAccountId by remember {
+    var targetAccountId by remember(profileId, editingTransaction?.id) {
         mutableLongStateOf(
             editingTransaction?.targetAccountId
                 ?: accounts.getOrNull(1)?.id
                 ?: accounts.firstOrNull()?.id
                 ?: 0L
         )
+    }
+
+    LaunchedEffect(profileId, accounts, categories, type) {
+        if (accounts.isNotEmpty()) {
+            if (accounts.none { it.id == selectedAccountId }) {
+                selectedAccountId = accounts.first().id
+            }
+            if (accounts.none { it.id == targetAccountId } || (accounts.size > 1 && targetAccountId == selectedAccountId)) {
+                targetAccountId = accounts.firstOrNull { it.id != selectedAccountId }?.id ?: accounts.first().id
+            }
+        }
+        val validCategories = when (type) {
+            TransactionType.INCOME -> categories.filter { it.type == TransactionType.INCOME }
+            TransactionType.EXPENSE -> categories.filter { it.type == TransactionType.EXPENSE }
+            TransactionType.TRANSFER -> categories
+        }
+        if (validCategories.isNotEmpty() && validCategories.none { it.id == selectedCategoryId }) {
+            selectedCategoryId = validCategories.first().id
+        }
     }
     var paymentMethod by remember {
         mutableStateOf(
@@ -143,11 +169,16 @@ fun TransactionFormSheet(
     var isFavorite by remember { mutableStateOf(editingTransaction?.isFavorite ?: false) }
     var formError by remember { mutableStateOf<String?>(null) }
 
+    val coroutineScope = rememberCoroutineScope()
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            receiptUri = persistReceiptLocally(context, uri)
+            coroutineScope.launch {
+                receiptUri = withContext(Dispatchers.IO) {
+                    persistReceiptLocally(context, uri)
+                }
+            }
         }
     }
 
@@ -158,6 +189,7 @@ fun TransactionFormSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -202,7 +234,7 @@ fun TransactionFormSheet(
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = idx, count = types.size)
                     ) {
-                        Text(label)
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -210,8 +242,26 @@ fun TransactionFormSheet(
             // Amount
             OutlinedTextField(
                 value = amountText,
-                onValueChange = {
-                    amountText = it.filter { ch -> ch.isDigit() || ch == '.' }
+                onValueChange = { raw ->
+                    val cleaned = buildString {
+                        var dotSeen = false
+                        var decimals = 0
+                        for (ch in raw) {
+                            when {
+                                ch.isDigit() -> {
+                                    if (!dotSeen || decimals < 2) {
+                                        append(ch)
+                                        if (dotSeen) decimals++
+                                    }
+                                }
+                                ch == '.' && !dotSeen -> {
+                                    dotSeen = true
+                                    append(ch)
+                                }
+                            }
+                        }
+                    }
+                    amountText = cleaned
                     formError = null
                 },
                 label = { Text(strings.amount) },
@@ -247,7 +297,7 @@ fun TransactionFormSheet(
                 ) {
                     Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(DateTimeUtil.formatDate(timestamp))
+                    Text(DateTimeUtil.formatDate(timestamp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {
@@ -268,7 +318,7 @@ fun TransactionFormSheet(
                 ) {
                     Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(DateTimeUtil.formatTime(timestamp))
+                    Text(DateTimeUtil.formatTime(timestamp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 

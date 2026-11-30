@@ -131,7 +131,8 @@ object AnalyticsEngine {
         val todayNetFlow = todayIncome - todayExpense
 
         val startMonth = DateTimeUtil.startOfMonth(now)
-        val monthTx = active.filter { it.timestamp in startMonth..endToday }
+        val endMonth = DateTimeUtil.endOfMonth(now)
+        val monthTx = active.filter { it.timestamp in startMonth..endMonth }
         val monthlyIncome = monthTx.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
         val monthlyExpense = monthTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
         val monthlySavings = max(0.0, monthlyIncome - monthlyExpense)
@@ -140,7 +141,8 @@ object AnalyticsEngine {
         } else 0f
 
         val startYear = DateTimeUtil.startOfYear(now)
-        val yearTx = active.filter { it.timestamp in startYear..endToday }
+        val endYear = DateTimeUtil.endOfYear(now)
+        val yearTx = active.filter { it.timestamp in startYear..endYear }
         val yearlyIncome = yearTx.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
         val yearlyExpense = yearTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
         val yearlySavings = max(0.0, yearlyIncome - yearlyExpense)
@@ -183,10 +185,10 @@ object AnalyticsEngine {
         val last6Months = buildLastMonthsTrend(active, 6, now)
         val last30Days = buildDailyTrend(active, 30, now)
 
-        val dayMs = 86_400_000L
+        val dayMs = 86_400_000.0
         val obligations = buildList {
             recurringRules.filter { it.isActive }.forEach { rule ->
-                val diffDays = ((DateTimeUtil.startOfToday(rule.nextRunAt) - startToday) / dayMs).toInt()
+                val diffDays = Math.round((DateTimeUtil.startOfToday(rule.nextRunAt) - startToday) / dayMs).toInt()
                 add(
                     UpcomingObligation(
                         id = rule.id,
@@ -202,7 +204,7 @@ object AnalyticsEngine {
             }
             loans.filter { it.paidAmount < it.principalAmount }.forEach { loan ->
                 val dueTs = loan.dueDate
-                val diffDays = ((DateTimeUtil.startOfToday(dueTs) - startToday) / dayMs).toInt()
+                val diffDays = Math.round((DateTimeUtil.startOfToday(dueTs) - startToday) / dayMs).toInt()
                 val nextPay = if (loan.monthlyEmi > 0.0) loan.monthlyEmi else (loan.principalAmount - loan.paidAmount)
                 add(
                     UpcomingObligation(
@@ -219,7 +221,7 @@ object AnalyticsEngine {
             }
             savingsGoals.filter { it.savedAmount < it.targetAmount && it.expectedDate > 0L }.forEach { goal ->
                 val dueTs = goal.expectedDate
-                val diffDays = ((DateTimeUtil.startOfToday(dueTs) - startToday) / dayMs).toInt()
+                val diffDays = Math.round((DateTimeUtil.startOfToday(dueTs) - startToday) / dayMs).toInt()
                 add(
                     UpcomingObligation(
                         id = goal.id,
@@ -288,7 +290,7 @@ object AnalyticsEngine {
             }
             ReportPeriod.MONTHLY -> {
                 val s = DateTimeUtil.startOfMonth(now)
-                val e = DateTimeUtil.endOfDay(now)
+                val e = DateTimeUtil.endOfMonth(now)
                 val cal = Calendar.getInstance().apply {
                     timeInMillis = s
                     add(Calendar.MONTH, -1)
@@ -299,7 +301,7 @@ object AnalyticsEngine {
             }
             ReportPeriod.YEARLY -> {
                 val s = DateTimeUtil.startOfYear(now)
-                val e = DateTimeUtil.endOfDay(now)
+                val e = DateTimeUtil.endOfYear(now)
                 val cal = Calendar.getInstance().apply {
                     timeInMillis = s
                     add(Calendar.YEAR, -1)
@@ -450,7 +452,8 @@ object AnalyticsEngine {
         val currentBudgets = budgets.filter { it.monthKey == currentMonthKey }
         val budgetPoints = if (currentBudgets.isEmpty()) 20.0 else {
             val startM = DateTimeUtil.startOfMonth(now)
-            val mExp = active.filter { it.type == TransactionType.EXPENSE && it.timestamp >= startM }
+            val endM = DateTimeUtil.endOfMonth(now)
+            val mExp = active.filter { it.type == TransactionType.EXPENSE && it.timestamp in startM..endM }
                 .groupBy { it.categoryId }
                 .mapValues { (_, l) -> l.sumOf { it.amount } }
             val withinCount = currentBudgets.count { (mExp[it.categoryId] ?: 0.0) <= it.limitAmount }

@@ -227,51 +227,361 @@ object OnlineMatchSerializer {
         )
     }.getOrNull()
 
-    // ---- 7. SNAKES & LADDERS ----
+    // ---- 7. CROWN CONQUEST 3D (3-HERO TACTICAL ARENA) ----
+    @Serializable
+    private data class ConquestHeroWire(
+        val idx: Int = 0,
+        val pos: Int = 0,
+        val sh: Boolean = false
+    )
+
+    @Serializable
+    private data class ConquestPlayerWire(
+        val heroes: List<ConquestHeroWire> = emptyList(),
+        val pts: Int = 0,
+        val caps: Int = 0,
+        val dash: Int = 1,
+        val shield: Int = 1,
+        val swap: Int = 1,
+        val mines: Int = 2
+    )
+
     @Serializable
     private data class SnakesWire(
-        val p1Pos: Int = 0,
-        val p2Pos: Int = 0,
+        val p1: ConquestPlayerWire = ConquestPlayerWire(),
+        val p2: ConquestPlayerWire = ConquestPlayerWire(),
         val turnIndex: Int = 0,
-        val lastDice: Int = 1,
+        val phase: String = SnakesPhase.WAIT_ROLL.name,
+        val dieA: Int = 1,
+        val dieB: Int = 1,
+        val dashActive: Boolean = false,
+        val plantedMines: Map<Int, Int> = emptyMap(),
         val winnerIdx: Int? = null,
+        val winReason: String = "",
         val statusLog: String = "",
-        val turnSequence: Int = 0,
-        val consecutiveSixes: Int = 0
+        val turnSequence: Int = 0
     )
 
     fun encodeSnakes(state: SnakesLaddersState): String {
-        val p1 = state.players.getOrNull(0)?.position ?: 0
-        val p2 = state.players.getOrNull(1)?.position ?: 0
+        fun packPlayer(p: SnakesPlayer?): ConquestPlayerWire = if (p == null) {
+            ConquestPlayerWire(
+                heroes = listOf(ConquestHeroWire(0, 0, false), ConquestHeroWire(1, 0, false), ConquestHeroWire(2, 0, false))
+            )
+        } else {
+            ConquestPlayerWire(
+                heroes = p.heroes.map { ConquestHeroWire(it.tokenIndex, it.position, it.isShielded) },
+                pts = p.crownPoints,
+                caps = p.capturesMade,
+                dash = p.dashCards,
+                shield = p.shieldCards,
+                swap = p.swapCards,
+                mines = p.mineCards
+            )
+        }
         val wire = SnakesWire(
-            p1Pos = p1,
-            p2Pos = p2,
+            p1 = packPlayer(state.players.getOrNull(0)),
+            p2 = packPlayer(state.players.getOrNull(1)),
             turnIndex = state.currentTurnIndex,
-            lastDice = state.lastDiceValue,
+            phase = state.phase.name,
+            dieA = state.dieA,
+            dieB = state.dieB,
+            dashActive = state.activeDashBoost,
+            plantedMines = state.plantedMines,
             winnerIdx = state.winner?.id,
+            winReason = state.winReason.take(120),
             statusLog = state.statusLog.take(180),
-            turnSequence = state.turnSequence,
-            consecutiveSixes = state.consecutiveSixes
+            turnSequence = state.turnSequence
         )
         return json.encodeToString(wire)
     }
 
     fun decodeSnakes(payload: String, hostName: String = "Player 1", guestName: String = "Player 2"): SnakesLaddersState? = runCatching {
         val wire = json.decodeFromString<SnakesWire>(payload)
-        val p1 = SnakesPlayer(0, hostName.ifBlank { "Player 1" }, SnakesLaddersEngine.DEFAULT_COLORS[0], wire.p1Pos, isBot = false)
-        val p2 = SnakesPlayer(1, guestName.ifBlank { "Player 2" }, SnakesLaddersEngine.DEFAULT_COLORS[1], wire.p2Pos, isBot = false)
+        fun unpackHeroes(list: List<ConquestHeroWire>): List<ConquestHero> {
+            return if (list.size == 3) {
+                list.mapIndexed { i, h -> ConquestHero(tokenIndex = i, position = h.pos.coerceIn(0, SnakesLaddersEngine.BOARD_SIZE), isShielded = h.sh) }
+            } else {
+                listOf(ConquestHero(0, 0), ConquestHero(1, 0), ConquestHero(2, 0))
+            }
+        }
+        val p1 = SnakesPlayer(
+            id = 0,
+            name = hostName.ifBlank { "Player 1" },
+            color = SnakesLaddersEngine.DEFAULT_COLORS[0],
+            heroes = unpackHeroes(wire.p1.heroes),
+            isBot = false,
+            crownPoints = wire.p1.pts,
+            capturesMade = wire.p1.caps,
+            dashCards = wire.p1.dash,
+            shieldCards = wire.p1.shield,
+            swapCards = wire.p1.swap,
+            mineCards = wire.p1.mines
+        )
+        val p2 = SnakesPlayer(
+            id = 1,
+            name = guestName.ifBlank { "Player 2" },
+            color = SnakesLaddersEngine.DEFAULT_COLORS[1],
+            heroes = unpackHeroes(wire.p2.heroes),
+            isBot = false,
+            crownPoints = wire.p2.pts,
+            capturesMade = wire.p2.caps,
+            dashCards = wire.p2.dash,
+            shieldCards = wire.p2.shield,
+            swapCards = wire.p2.swap,
+            mineCards = wire.p2.mines
+        )
         val list = listOf(p1, p2)
         val winner = wire.winnerIdx?.let { list.getOrNull(it) }
+        val parsedPhase = if (winner != null) SnakesPhase.GAME_OVER else {
+            runCatching { SnakesPhase.valueOf(wire.phase) }.getOrDefault(SnakesPhase.WAIT_ROLL)
+        }
         SnakesLaddersState(
             players = list,
             currentTurnIndex = wire.turnIndex.coerceIn(0, 1),
-            phase = if (winner != null) SnakesPhase.GAME_OVER else SnakesPhase.WAIT_ROLL,
-            lastDiceValue = wire.lastDice.coerceIn(1, 6),
+            phase = parsedPhase,
+            dieA = wire.dieA.coerceIn(1, 6),
+            dieB = wire.dieB.coerceIn(1, 6),
+            activeDashBoost = wire.dashActive,
+            plantedMines = wire.plantedMines,
             winner = winner,
+            winReason = wire.winReason,
             statusLog = wire.statusLog,
             isVsBot = false,
-            turnSequence = wire.turnSequence,
-            consecutiveSixes = wire.consecutiveSixes
+            turnSequence = wire.turnSequence
+        )
+    }.getOrNull()
+
+    // ---- 8. CROWN CONNECT FOUR (7x6) ----
+    @Serializable
+    private data class ConnectFourWire(
+        val board: String, // 42 chars: '.', 'S', 'C'
+        val turn: String = ConnectFourDisc.SOLAR.name,
+        val outcome: String = ConnectFourOutcome.ONGOING.name,
+        val lastDrop: Int? = null,
+        val winning: List<Int> = emptyList(),
+        val moves: Int = 0
+    )
+
+    fun encodeConnectFour(state: ConnectFourState): String {
+        val sb = StringBuilder(ConnectFourState.ROWS * ConnectFourState.COLS)
+        state.board.forEach { disc ->
+            sb.append(
+                when (disc) {
+                    ConnectFourDisc.SOLAR -> 'S'
+                    ConnectFourDisc.CRIMSON -> 'C'
+                    ConnectFourDisc.EMPTY -> '.'
+                }
+            )
+        }
+        return json.encodeToString(
+            ConnectFourWire(
+                board = sb.toString(),
+                turn = state.turn.name,
+                outcome = state.outcome.name,
+                lastDrop = state.lastDropIndex,
+                winning = state.winningCells.toList(),
+                moves = state.moveCount
+            )
+        )
+    }
+
+    fun decodeConnectFour(payload: String): ConnectFourState? = runCatching {
+        val wire = json.decodeFromString<ConnectFourWire>(payload)
+        if (wire.board.length != ConnectFourState.ROWS * ConnectFourState.COLS) return null
+        val board = wire.board.map { ch ->
+            when (ch) {
+                'S' -> ConnectFourDisc.SOLAR
+                'C' -> ConnectFourDisc.CRIMSON
+                else -> ConnectFourDisc.EMPTY
+            }
+        }
+        ConnectFourState(
+            board = board,
+            turn = runCatching { ConnectFourDisc.valueOf(wire.turn) }.getOrDefault(ConnectFourDisc.SOLAR),
+            outcome = runCatching { ConnectFourOutcome.valueOf(wire.outcome) }.getOrDefault(ConnectFourOutcome.ONGOING),
+            lastDropIndex = wire.lastDrop,
+            winningCells = wire.winning.toSet(),
+            moveCount = wire.moves
+        )
+    }.getOrNull()
+
+    // ---- 9. CARROM 3D ----
+    @Serializable
+    private data class CarromPieceWire(
+        val id: Int,
+        val t: String,
+        val x: Float,
+        val y: Float,
+        val p: Boolean = false
+    )
+
+    @Serializable
+    private data class CarromWire(
+        val pieces: List<CarromPieceWire>,
+        val turn: String = CarromTurn.PLAYER_1.name,
+        val phase: String = CarromPhase.AIMING.name,
+        val mode: String = CarromMode.CLASSIC.name,
+        val baseX: Float = 0f,
+        val baseY: Float = 0.65f,
+        val qStatus: String = QueenStatus.ON_BOARD.name,
+        val qPend: String? = null,
+        val p1Score: Int = 0,
+        val p2Score: Int = 0,
+        val p1Cnt: Int = 0,
+        val p2Cnt: Int = 0,
+        val winner: String? = null,
+        val msg: String = "",
+        val shot: Int = 0
+    )
+
+    fun encodeCarrom(state: CarromGameState): String {
+        val wire = CarromWire(
+            pieces = state.pieces.map { piece ->
+                CarromPieceWire(
+                    id = piece.id,
+                    t = piece.type.name,
+                    x = (piece.x * 1000f).toInt() / 1000f,
+                    y = (piece.y * 1000f).toInt() / 1000f,
+                    p = piece.isPocketed
+                )
+            },
+            turn = state.turn.name,
+            phase = if (state.phase == CarromPhase.ROUND_OVER) CarromPhase.ROUND_OVER.name else CarromPhase.AIMING.name,
+            mode = state.mode.name,
+            baseX = (state.strikerBaselineX * 1000f).toInt() / 1000f,
+            baseY = (state.strikerBaselineY * 1000f).toInt() / 1000f,
+            qStatus = state.queenStatus.name,
+            qPend = state.queenPendingCoverBy?.name,
+            p1Score = state.player1Score,
+            p2Score = state.player2Score,
+            p1Cnt = state.player1PocketedCount,
+            p2Cnt = state.player2PocketedCount,
+            winner = state.winner?.name,
+            msg = state.statusMessage.take(160),
+            shot = state.shotNumber
+        )
+        return json.encodeToString(wire)
+    }
+
+    fun decodeCarrom(payload: String): CarromGameState? = runCatching {
+        val wire = json.decodeFromString<CarromWire>(payload)
+        if (wire.pieces.isEmpty()) return null
+        val pieces = wire.pieces.map { pw ->
+            val type = runCatching { CarromPieceType.valueOf(pw.t) }.getOrDefault(CarromPieceType.WHITE)
+            CarromPiece(
+                id = pw.id,
+                type = type,
+                x = pw.x,
+                y = pw.y,
+                vx = 0f,
+                vy = 0f,
+                isPocketed = pw.p,
+                animScale = if (pw.p) 0f else 1f
+            )
+        }
+        val turn = runCatching { CarromTurn.valueOf(wire.turn) }.getOrDefault(CarromTurn.PLAYER_1)
+        val winner = wire.winner?.let { runCatching { CarromTurn.valueOf(it) }.getOrNull() }
+        CarromGameState(
+            pieces = pieces,
+            turn = turn,
+            phase = if (winner != null || wire.phase == CarromPhase.ROUND_OVER.name) CarromPhase.ROUND_OVER else CarromPhase.AIMING,
+            mode = runCatching { CarromMode.valueOf(wire.mode) }.getOrDefault(CarromMode.CLASSIC),
+            strikerBaselineX = wire.baseX,
+            strikerBaselineY = wire.baseY,
+            queenStatus = runCatching { QueenStatus.valueOf(wire.qStatus) }.getOrDefault(QueenStatus.ON_BOARD),
+            queenPendingCoverBy = wire.qPend?.let { runCatching { CarromTurn.valueOf(it) }.getOrNull() },
+            player1Score = wire.p1Score,
+            player2Score = wire.p2Score,
+            player1PocketedCount = wire.p1Cnt,
+            player2PocketedCount = wire.p2Cnt,
+            isVsBot = false,
+            winner = winner,
+            statusMessage = wire.msg,
+            shotNumber = wire.shot
+        )
+    }.getOrNull()
+
+    // ---- 10. 8-BALL POOL ----
+    @Serializable
+    private data class PoolBallWire(
+        val n: Int,
+        val x: Float,
+        val y: Float,
+        val p: Boolean = false
+    )
+
+    @Serializable
+    private data class BallPoolWire(
+        val balls: List<PoolBallWire>,
+        val turn: String = PoolTurn.PLAYER_1.name,
+        val phase: String = PoolPhase.AIMING.name,
+        val p1Grp: String = PoolBallGroup.OPEN.name,
+        val p2Grp: String = PoolBallGroup.OPEN.name,
+        val p1Cnt: Int = 0,
+        val p2Cnt: Int = 0,
+        val winner: String? = null,
+        val msg: String = "",
+        val shot: Int = 0
+    )
+
+    fun encodeBallPool(state: BallPoolState): String {
+        val wire = BallPoolWire(
+            balls = state.balls.map { b ->
+                PoolBallWire(
+                    n = b.number,
+                    x = (b.x * 1000f).toInt() / 1000f,
+                    y = (b.y * 1000f).toInt() / 1000f,
+                    p = b.isPocketed
+                )
+            },
+            turn = state.turn.name,
+            phase = when (state.phase) {
+                PoolPhase.GAME_OVER -> PoolPhase.GAME_OVER.name
+                PoolPhase.BALL_IN_HAND -> PoolPhase.BALL_IN_HAND.name
+                else -> PoolPhase.AIMING.name
+            },
+            p1Grp = state.player1Group.name,
+            p2Grp = state.player2Group.name,
+            p1Cnt = state.player1Pocketed,
+            p2Cnt = state.player2Pocketed,
+            winner = state.winner?.name,
+            msg = state.statusMessage.take(160),
+            shot = state.shotNumber
+        )
+        return json.encodeToString(wire)
+    }
+
+    fun decodeBallPool(payload: String): BallPoolState? = runCatching {
+        val wire = json.decodeFromString<BallPoolWire>(payload)
+        if (wire.balls.isEmpty()) return null
+        val balls = wire.balls.map { bw ->
+            PoolBall(
+                number = bw.n,
+                x = bw.x,
+                y = bw.y,
+                vx = 0f,
+                vy = 0f,
+                isPocketed = bw.p,
+                animScale = if (bw.p) 0f else 1f
+            )
+        }
+        val winner = wire.winner?.let { runCatching { PoolTurn.valueOf(it) }.getOrNull() }
+        val phase = when {
+            winner != null -> PoolPhase.GAME_OVER
+            else -> runCatching { PoolPhase.valueOf(wire.phase) }.getOrDefault(PoolPhase.AIMING)
+        }
+        BallPoolState(
+            balls = balls,
+            turn = runCatching { PoolTurn.valueOf(wire.turn) }.getOrDefault(PoolTurn.PLAYER_1),
+            phase = phase,
+            player1Group = runCatching { PoolBallGroup.valueOf(wire.p1Grp) }.getOrDefault(PoolBallGroup.OPEN),
+            player2Group = runCatching { PoolBallGroup.valueOf(wire.p2Grp) }.getOrDefault(PoolBallGroup.OPEN),
+            player1Pocketed = wire.p1Cnt,
+            player2Pocketed = wire.p2Cnt,
+            isVsBot = false,
+            winner = winner,
+            statusMessage = wire.msg,
+            shotNumber = wire.shot
         )
     }.getOrNull()
 
@@ -280,9 +590,13 @@ object OnlineMatchSerializer {
         "CHESS" -> encodeChess(ChessGameState())
         "SHOLO_GUTI" -> encodeSholoGuti(SholoGutiEngine.newGame())
         "SNAKES_LADDERS" -> encodeSnakes(SnakesLaddersEngine.newGame(playerCount = 2, playVsBot = false))
-        "CARROM" -> "{}"
-        "FRUIT_SLASH" -> "{}"
-        "WAR_LAND" -> "{}"
+        "CONNECT_FOUR" -> encodeConnectFour(ConnectFourEngine.newGame())
+        "CARROM" -> encodeCarrom(CarromEngine.newGame(isVsBot = false, mode = CarromMode.CLASSIC))
+        "BALL_POOL" -> encodeBallPool(BallPoolEngine.newGame(isVsBot = false))
+        "FRUIT_SLASH" -> "{\"mode\":\"ARCADE_BLITZ\",\"maxPlayers\":4,\"players\":[]}"
+        "WAR_LAND" -> "{\"mode\":\"BATTLE_ROYALE\",\"maxPlayers\":20,\"players\":[]}"
+        "STRIKE_ARENA" -> "{\"mode\":\"FFA\",\"mapId\":\"jungle_battlefield\",\"maxPlayers\":6,\"players\":[]}"
+        "CAR_RACING" -> "{\"mode\":\"HIGHWAY_COMBAT\",\"distanceMeters\":5000,\"maxPlayers\":6,\"racers\":[]}"
         else -> "{}"
     }
 }

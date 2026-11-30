@@ -15,6 +15,7 @@ import com.example.data.games.FirestoreMultiplayerRepository
 import com.example.data.games.FirestoreTournamentRepository
 import com.example.data.games.MultiplayerRoomDoc
 import com.example.data.games.PlayWalletRepository
+import com.example.data.games.RoomEmojiReactionDoc
 import com.example.data.games.TournamentHubItem
 import com.example.data.games.TournamentLeaderboardEntry
 import com.example.data.games.TournamentSettlementReceipt
@@ -32,6 +33,15 @@ import com.example.data.repository.FinanceRepository
 import com.example.domain.NotificationHelper
 import com.example.domain.games.PlayArmoryCatalog
 import com.example.domain.games.PlayPaymentConfig
+import com.example.payment.piprapay.CloudIdempotencyOutcome
+import com.example.payment.piprapay.PendingPipraPaySession
+import com.example.payment.piprapay.PipraPayApiClient
+import com.example.payment.piprapay.PipraPayConfigRepository
+import com.example.payment.piprapay.PipraPayDepositUiState
+import com.example.payment.piprapay.PipraPayGlobalConfig
+import com.example.payment.piprapay.PipraPayUiPhase
+import com.example.security.SecurityAuditReport
+import com.example.security.SecurityShield
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -86,6 +96,24 @@ class PlayEarnViewModel(
     private val walletRepo = repository.playWalletRepo
     private val multiplayerRepo = FirestoreMultiplayerRepository(appContext)
     private val cloudTournamentRepo = FirestoreTournamentRepository(appContext)
+    private val pipraPayApi = PipraPayApiClient()
+    private val pipraPayRepo = PipraPayConfigRepository(appContext)
+
+    val pipraPayConfig: StateFlow<PipraPayGlobalConfig> = pipraPayRepo.observeGlobalConfig()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            pipraPayRepo.loadLocalFallbackConfig()
+        )
+
+    private val _pipraPayUiState = MutableStateFlow(
+        PipraPayDepositUiState(
+            pendingSession = pipraPayRepo.loadPendingSession(),
+            isApiKeyConfigured = pipraPayApi.isApiKeyConfigured()
+        )
+    )
+    val pipraPayUiState: StateFlow<PipraPayDepositUiState> = _pipraPayUiState.asStateFlow()
+    private var pipraPayVerifyInFlight = false
 
     private val activeUserIdFlow = repository.prefsFlow
         .map { it.currentUserId }
@@ -189,6 +217,12 @@ class PlayEarnViewModel(
     private val seenCloudBroadcastIds = mutableSetOf<String>()
     private val alertedPreMatchIds = mutableSetOf<Long>()
 
+    private val gamerPrefs = appContext.getSharedPreferences("finplay_gamer_profile", Context.MODE_PRIVATE)
+    private val _customPlayerName = MutableStateFlow(
+        gamerPrefs.getString("custom_player_name", "")?.trim().orEmpty()
+    )
+    val customPlayerName: StateFlow<String> = _customPlayerName.asStateFlow()
+
     private val authStateListener = FirebaseAuth.AuthStateListener {
         _onlineAuth.value = readCurrentAuthProfile()
         refreshLiveSeatStatuses()
@@ -199,6 +233,25 @@ class PlayEarnViewModel(
         viewModelScope.launch {
             walletRepo.ensureDefaultGameConfigs()
             refreshLiveSeatStatuses()
+        }
+        viewModelScope.launch {
+            activeUserIdFlow.collect { uid ->
+                val pending = if (uid > 0L) pipraPayRepo.loadPendingSession(uid) else null
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    pendingSession = pending,
+                    isApiKeyConfigured = pipraPayApi.isApiKeyConfigured()
+                )
+                if (uid > 0L && _customPlayerName.value.isBlank()) {
+                    runCatching {
+                        val db = com.example.data.local.AppDatabase.getInstance(appContext)
+                        val dbName = db.userDao().getById(uid)?.displayName?.trim().orEmpty()
+                        if (dbName.isNotBlank()) {
+                            _customPlayerName.value = dbName
+                            _onlineAuth.value = readCurrentAuthProfile()
+                        }
+                    }
+                }
+            }
         }
         // Listen for real-time Firestore broadcasts & fire heads-up Android Push Notifications
         viewModelScope.launch {
@@ -224,6 +277,12 @@ class PlayEarnViewModel(
         }
     }
 
+    fun pruneExpiredWalletHistory() {
+        viewModelScope.launch {
+            walletRepo.pruneOldWalletHistory()
+        }
+    }
+
     override fun onCleared() {
         scanJob?.cancel()
         runCatching { Firebase.auth.removeAuthStateListener(authStateListener) }
@@ -232,9 +291,11 @@ class PlayEarnViewModel(
 
     private fun readCurrentAuthProfile(): OnlineAuthProfile? {
         val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return null
+        val custom = runCatching { _customPlayerName.value.trim() }.getOrDefault("")
         return OnlineAuthProfile(
             uid = user.uid,
-            displayName = user.displayName?.takeIf { it.isNotBlank() }
+            displayName = custom.takeIf { it.isNotBlank() }
+                ?: user.displayName?.takeIf { it.isNotBlank() }
                 ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
                 ?: "FinPlay Player",
             email = user.email.orEmpty(),
@@ -250,6 +311,12 @@ class PlayEarnViewModel(
             if (code.isNullOrBlank()) flowOf(null) else multiplayerRepo.observeRoom(code)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeRoomEmojiReactions: StateFlow<List<RoomEmojiReactionDoc>> = _activeRoomCode
+        .flatMapLatest { code ->
+            if (code.isNullOrBlank()) flowOf(emptyList()) else multiplayerRepo.observeLatestRoomReactions(code)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentOnlineRooms: StateFlow<List<MultiplayerRoomDoc>> = _onlineAuth
         .flatMapLatest { auth ->
@@ -271,6 +338,37 @@ class PlayEarnViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _securityAudit = MutableStateFlow(SecurityShield.runIntegrityAudit(context = appContext))
+    val securityAudit: StateFlow<SecurityAuditReport> = _securityAudit.asStateFlow()
+
+    private val _securityRestrictionAlert = MutableStateFlow<SecurityAuditReport?>(null)
+    val securityRestrictionAlert: StateFlow<SecurityAuditReport?> = _securityRestrictionAlert.asStateFlow()
+
+    fun refreshSecurityAudit(): SecurityAuditReport {
+        val latest = SecurityShield.runIntegrityAudit(context = appContext)
+        _securityAudit.value = latest
+        return latest
+    }
+
+    fun showSecurityRestrictionDetails() {
+        val latest = refreshSecurityAudit()
+        if (latest.restrictCriticalOperations) {
+            _securityRestrictionAlert.value = latest
+        }
+    }
+
+    fun dismissSecurityRestrictionAlert() {
+        _securityRestrictionAlert.value = null
+    }
+
+    private fun blockIfDeviceCompromised(operationLabel: String): Boolean {
+        val latest = refreshSecurityAudit()
+        if (!latest.restrictCriticalOperations) return false
+        _securityRestrictionAlert.value = latest
+        _feedbackMessage.value = "$operationLabel blocked: ${latest.restrictionSummary}"
+        return true
+    }
 
     fun clearFeedback() {
         _feedbackMessage.value = null
@@ -294,8 +392,16 @@ class PlayEarnViewModel(
 
     private fun decoratedPlayerName(): String {
         val avatar = PlayArmoryCatalog.avatarGlyph(playWallet.value.equippedAvatarId)
-        val baseName = _onlineAuth.value?.displayName ?: multiplayerRepo.currentUserDisplayName()
+        val baseName = _customPlayerName.value.trim().takeIf { it.isNotBlank() }
+            ?: _onlineAuth.value?.displayName
+            ?: multiplayerRepo.currentUserDisplayName()
         return "$avatar $baseName".take(70)
+    }
+
+    fun effectivePlayerDisplayName(): String {
+        return _customPlayerName.value.trim().takeIf { it.isNotBlank() }
+            ?: _onlineAuth.value?.displayName?.takeIf { it.isNotBlank() }
+            ?: multiplayerRepo.currentUserDisplayName()
     }
 
     fun refreshLiveSeatStatuses() {
@@ -327,6 +433,7 @@ class PlayEarnViewModel(
         tier: TournamentTierConfigEntity,
         onBotFallbackLaunch: (botAccuracy: Int, entryFee: Double, winPrize: Double) -> Unit
     ) {
+        if (blockIfDeviceCompromised("Matchmaking")) return
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             val uid = currentLocalUserId()
@@ -344,7 +451,7 @@ class PlayEarnViewModel(
                     gameId = gameId,
                     activeSeats = seatStatus.waitingRoomsCount,
                     maxSeats = seatStatus.maxConcurrentSeats,
-                    message = "Server is busy (${seatStatus.waitingRoomsCount}/${seatStatus.maxConcurrentSeats} seats filled). Please wait for a match to finish and try again!"
+                    message = "Multiplayer is currently paused by Admin for $gameId. Try offline Bot mode!"
                 )
                 return@launch
             }
@@ -363,7 +470,7 @@ class PlayEarnViewModel(
             _selectedWinPrize.value = tier.winPrize
             _lastSettlement.value = null
 
-            // If user is signed in with Google/Firebase, scan Firestore for real players first
+            // If user is signed in with Google/Firebase, scan Firestore for real players across Session #1, #2...
             val isSignedInOnline = _onlineAuth.value != null
             var tempWaitingRoom: MultiplayerRoomDoc? = null
 
@@ -374,11 +481,11 @@ class PlayEarnViewModel(
                     entryFee = tier.entryFee
                 )
                 val room = quickRes.getOrNull()
-                if (room != null && room.status == "PLAYING" && room.guestUid.isNotBlank()) {
-                    // Instant real player match found!
+                if (room != null && room.status == "PLAYING" && room.memberUids.size >= 2) {
+                    // Instant real player match found in Session #N!
                     _matchmakingScanState.value = MatchmakingScanState.Idle
                     _activeRoomCode.value = room.roomCode
-                    _feedbackMessage.value = "Real opponent matched: ${room.hostName} vs ${room.guestName}!"
+                    _feedbackMessage.value = "Session #${room.sessionNumber} matched (${room.memberUids.size}/${seatStatus.sessionCapPerMatch}): ${room.hostName} vs ${room.guestName.ifBlank { "Squad" }}!"
                     return@launch
                 }
                 tempWaitingRoom = room
@@ -430,6 +537,7 @@ class PlayEarnViewModel(
         inGameUid: String,
         onSuccess: () -> Unit = {}
     ) {
+        if (blockIfDeviceCompromised("Tournament entry")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -528,6 +636,7 @@ class PlayEarnViewModel(
         inGameUid: String,
         onSuccess: () -> Unit = {}
     ) {
+        if (blockIfDeviceCompromised("Tournament entry")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -598,7 +707,10 @@ class PlayEarnViewModel(
                     is GoogleAccountSignInOutcome.Success -> {
                         _onlineAuth.value = readCurrentAuthProfile()
                         if (outcome.email.isNotBlank()) {
-                            repository.prefs.setDriveConnection(outcome.email, authorized = true)
+                            repository.prefs.setDriveConnection(
+                                outcome.email,
+                                authorized = outcome.firebaseUid != null
+                            )
                         }
                         multiplayerRepo.syncWalletSummaryToCloud(playWallet.value)
                         refreshLiveSeatStatuses()
@@ -638,6 +750,7 @@ class PlayEarnViewModel(
         trxId: String,
         onSuccess: () -> Unit = {}
     ) {
+        if (blockIfDeviceCompromised("Wallet deposit")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -662,6 +775,7 @@ class PlayEarnViewModel(
         receiverNumber: String,
         onSuccess: () -> Unit = {}
     ) {
+        if (blockIfDeviceCompromised("Wallet withdrawal")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -691,6 +805,7 @@ class PlayEarnViewModel(
      * Strictly ONE-WAY transfer: Tournament Wallet -> Game Wallet.
      */
     fun transferTournamentToGame(amount: Double, onSuccess: () -> Unit = {}) {
+        if (blockIfDeviceCompromised("Wallet transfer")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -722,6 +837,7 @@ class PlayEarnViewModel(
         entryFee: Double,
         onEntered: () -> Unit
     ) {
+        if (blockIfDeviceCompromised("Game & tournament entry")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -751,7 +867,8 @@ class PlayEarnViewModel(
         gameId: String,
         entryFee: Double,
         outcome: GameMatchResult,
-        explicitWinPrize: Double? = _selectedWinPrize.value.takeIf { it > 0.0 }
+        explicitWinPrize: Double? = _selectedWinPrize.value.takeIf { it > 0.0 },
+        isVsBot: Boolean = false
     ) {
         if (entryFee <= 0.0) return
         viewModelScope.launch {
@@ -762,7 +879,8 @@ class PlayEarnViewModel(
                 gameId = gameId,
                 entryFee = entryFee,
                 outcome = outcome,
-                explicitWinPrize = explicitWinPrize
+                explicitWinPrize = explicitWinPrize,
+                isVsBot = isVsBot
             )
                 .onSuccess { receipt ->
                     _lastSettlement.value = receipt
@@ -905,7 +1023,11 @@ class PlayEarnViewModel(
             if (uid <= 0L) return@launch
             walletRepo.equipArmoryItem(uid, itemId)
                 .onSuccess { updated ->
+                    val item = PlayArmoryCatalog.itemById(itemId)
                     launch { multiplayerRepo.syncWalletSummaryToCloud(updated) }
+                    if (item != null) {
+                        _feedbackMessage.value = "Equipped ${item.titleEn}!"
+                    }
                 }
                 .onFailure { err ->
                     _feedbackMessage.value = err.message
@@ -924,6 +1046,76 @@ class PlayEarnViewModel(
                 .onFailure { err ->
                     _feedbackMessage.value = err.message ?: "No skill charges remaining"
                 }
+        }
+    }
+
+    fun consumeVoiceSeconds(deltaSeconds: Int) {
+        if (deltaSeconds <= 0) return
+        viewModelScope.launch {
+            val uid = currentLocalUserId()
+            if (uid <= 0L) return@launch
+            walletRepo.consumeVoiceSeconds(uid, deltaSeconds)
+        }
+    }
+
+    fun saveCarHpPercent(hpPercent: Int) {
+        viewModelScope.launch {
+            val uid = currentLocalUserId()
+            if (uid <= 0L) return@launch
+            walletRepo.saveCarHpPercent(uid, hpPercent)
+                .onSuccess { updated ->
+                    launch { multiplayerRepo.syncWalletSummaryToCloud(updated) }
+                }
+        }
+    }
+
+    fun repairCarWithCoins(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            val uid = currentLocalUserId()
+            if (uid <= 0L) {
+                onComplete(false, "Sign in required")
+                return@launch
+            }
+            walletRepo.repairCarWithCoins(uid)
+                .onSuccess { (updated, cost) ->
+                    if (cost > 0.0) {
+                        launch {
+                            multiplayerRepo.syncWalletSummaryToCloud(updated)
+                            multiplayerRepo.appendCloudWalletLedgerEntry(
+                                walletBucket = "GAME",
+                                kind = "ARMORY_PURCHASE",
+                                amountDelta = -cost,
+                                note = "Apex Fury 3D Pit Garage Repair (100% HP)"
+                            )
+                            repository.triggerAdminMasterDriveAutoSync()
+                        }
+                        val msg = "🔧 Car repaired to 100% HP for 🪙${cost.toInt()} Coins!"
+                        _feedbackMessage.value = msg
+                        onComplete(true, msg)
+                    } else {
+                        val msg = "✅ Car is already at 100% HP!"
+                        _feedbackMessage.value = msg
+                        onComplete(true, msg)
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Not enough Game Coins to repair car"
+                    _feedbackMessage.value = msg
+                    onComplete(false, msg)
+                }
+        }
+    }
+
+    fun sendOnlineEmojiReaction(emoji: String) {
+        val code = _activeRoomCode.value ?: return
+        viewModelScope.launch {
+            multiplayerRepo.sendRoomEmojiReaction(
+                roomCode = code,
+                senderName = decoratedPlayerName(),
+                emoji = emoji
+            ).onFailure { err ->
+                _feedbackMessage.value = err.message
+            }
         }
     }
 
@@ -978,13 +1170,16 @@ class PlayEarnViewModel(
                 onComplete(false, "User not signed in")
                 return@launch
             }
-            val trimmed = newNickname.trim()
+            val trimmed = newNickname.trim().take(18)
             if (trimmed.length < 3) {
                 onComplete(false, "Nickname must be at least 3 characters")
                 return@launch
             }
             walletRepo.consumeSkillCharge(uid, PlayArmoryCatalog.CARD_NAME_CHANGE)
                 .onSuccess {
+                    gamerPrefs.edit().putString("custom_player_name", trimmed).apply()
+                    _customPlayerName.value = trimmed
+                    _onlineAuth.value = readCurrentAuthProfile()
                     runCatching {
                         val db = com.example.data.local.AppDatabase.getInstance(appContext)
                         val user = db.userDao().getById(uid)
@@ -992,11 +1187,11 @@ class PlayEarnViewModel(
                             db.userDao().insertReplace(user.copy(displayName = trimmed))
                         }
                     }
-                    _feedbackMessage.value = "Player name changed to $trimmed!"
-                    onComplete(true, "Name changed successfully")
+                    _feedbackMessage.value = "🏷️ Player name changed to $trimmed!"
+                    onComplete(true, "Name changed to $trimmed")
                 }
                 .onFailure { err ->
-                    onComplete(false, err.message ?: "You need a Name Change Card from Armory!")
+                    onComplete(false, err.message ?: "You need a Name Change Card from Game Shop (Armory)!")
                 }
         }
     }
@@ -1004,6 +1199,7 @@ class PlayEarnViewModel(
     // ---- Online Multiplayer Room Actions ----
 
     fun createOnlineRoom(gameType: String, publicRoom: Boolean, entryFee: Double) {
+        if (blockIfDeviceCompromised("Online multiplayer")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -1016,7 +1212,7 @@ class PlayEarnViewModel(
                     multiplayerEnabled = botCfg.multiplayerEnabled
                 )
                 if (seatStatus.isServerBusy) {
-                    _feedbackMessage.value = "Server busy (${seatStatus.waitingRoomsCount}/${seatStatus.maxConcurrentSeats} seats filled). Please wait!"
+                    _feedbackMessage.value = "Online multiplayer is paused for $gameType right now."
                     return@launch
                 }
                 if (entryFee > 0.0) {
@@ -1031,9 +1227,14 @@ class PlayEarnViewModel(
                     gameType = gameType,
                     hostDisplayLabel = decoratedPlayerName(),
                     publicRoom = publicRoom,
-                    entryFee = entryFee
+                    entryFee = entryFee,
+                    sessionNumber = seatStatus.nextOpenSessionNumber
                 ).onSuccess { room ->
                     _activeRoomCode.value = room.roomCode
+                    if (room.sessionNumber > 1) {
+                        _feedbackMessage.value = "Session #${room.sessionNumber - 1} full — Opened Session #${room.sessionNumber}!"
+                    }
+                    refreshLiveSeatStatuses()
                 }.onFailure { err ->
                     if (entryFee > 0.0) {
                         walletRepo.settleTournamentMatch(uid, gameType, entryFee, GameMatchResult.DRAW)
@@ -1047,6 +1248,7 @@ class PlayEarnViewModel(
     }
 
     fun joinOnlineRoom(code: String) {
+        if (blockIfDeviceCompromised("Online multiplayer")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -1057,11 +1259,14 @@ class PlayEarnViewModel(
                         if (room.entryFee > 0.0 && room.guestUid == _onlineAuth.value?.uid) {
                             val entryRes = walletRepo.enterTournamentMatch(uid, room.gameType, room.entryFee)
                             if (entryRes.isFailure) {
+                                runCatching { multiplayerRepo.cancelOrForfeitRoom(room) }
                                 _feedbackMessage.value = entryRes.exceptionOrNull()?.message
-                                    ?: "Joined room (insufficient Tournament balance for entry fee)"
+                                    ?: "Insufficient Tournament Wallet balance to join this paid room."
+                                return@launch
                             }
                         }
                         _activeRoomCode.value = room.roomCode
+                        refreshLiveSeatStatuses()
                     }
                     .onFailure { err ->
                         _feedbackMessage.value = err.message ?: "Could not join room"
@@ -1073,6 +1278,7 @@ class PlayEarnViewModel(
     }
 
     fun startQuickMatch(gameType: String, entryFee: Double) {
+        if (blockIfDeviceCompromised("Online quick match")) return
         viewModelScope.launch {
             val uid = currentLocalUserId()
             if (uid <= 0L) return@launch
@@ -1085,7 +1291,7 @@ class PlayEarnViewModel(
                     multiplayerEnabled = botCfg.multiplayerEnabled
                 )
                 if (seatStatus.isServerBusy) {
-                    _feedbackMessage.value = "Server busy (${seatStatus.waitingRoomsCount}/${seatStatus.maxConcurrentSeats} seats full). Wait for a match to finish!"
+                    _feedbackMessage.value = "Online multiplayer is paused for $gameType right now."
                     return@launch
                 }
                 if (entryFee > 0.0) {
@@ -1102,6 +1308,12 @@ class PlayEarnViewModel(
                     entryFee = entryFee
                 ).onSuccess { room ->
                     _activeRoomCode.value = room.roomCode
+                    _feedbackMessage.value = if (room.sessionNumber > 1 && room.memberUids.size <= 1) {
+                        "Session #${room.sessionNumber - 1} full (max 6) — Auto-opened Session #${room.sessionNumber}!"
+                    } else {
+                        "Joined Session #${room.sessionNumber} (#${room.roomCode}) • ${room.memberUids.size}/${seatStatus.sessionCapPerMatch} Players"
+                    }
+                    refreshLiveSeatStatuses()
                 }.onFailure { err ->
                     if (entryFee > 0.0) {
                         walletRepo.settleTournamentMatch(uid, gameType, entryFee, GameMatchResult.DRAW)
@@ -1115,6 +1327,7 @@ class PlayEarnViewModel(
     }
 
     fun reopenRoom(roomCode: String) {
+        if (blockIfDeviceCompromised("Online multiplayer")) return
         _activeRoomCode.value = roomCode
     }
 
@@ -1156,6 +1369,294 @@ class PlayEarnViewModel(
                 walletRepo.settleTournamentMatch(uid, room.gameType, room.entryFee, GameMatchResult.LOSS)
             }
         }
+    }
+
+    // ---- PipraPay Automatic Deposit Lifecycle ----
+
+    fun startPipraPayDeposit(
+        amount: Double,
+        fullName: String,
+        emailOrMobile: String,
+        selectedMethod: String = "",
+        onCheckoutOpened: () -> Unit = {}
+    ) {
+        if (blockIfDeviceCompromised("Auto deposit")) {
+            _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                phase = PipraPayUiPhase.IDLE,
+                errorMessage = "Auto deposit blocked: ${_securityAudit.value.restrictionSummary}"
+            )
+            return
+        }
+        viewModelScope.launch {
+            val uid = currentLocalUserId()
+            if (uid <= 0L) {
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    errorMessage = "Please sign in to your account before making a deposit."
+                )
+                return@launch
+            }
+            val minDeposit = paymentConfig.value.minDeposit.coerceAtLeast(1.0)
+            if (amount < minDeposit) {
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    errorMessage = "Minimum deposit is ৳${minDeposit.toInt()}."
+                )
+                return@launch
+            }
+            if (!pipraPayApi.isApiKeyConfigured()) {
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    isApiKeyConfigured = false,
+                    errorMessage = "PIPRAPAY_API_KEY is not configured in AI Studio Secrets yet."
+                )
+                return@launch
+            }
+
+            val cleanMethod = selectedMethod.trim()
+            _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                phase = PipraPayUiPhase.CREATING_CHARGE,
+                errorMessage = null,
+                statusMessage = if (cleanMethod.isNotEmpty()) {
+                    "Opening $cleanMethod checkout via PipraPay..."
+                } else {
+                    "Creating secure PipraPay checkout session..."
+                }
+            )
+
+            val activeConfig = pipraPayRepo.fetchLatestGlobalConfig(forceServer = false)
+            val orderId = "FP-${uid}-${System.currentTimeMillis()}"
+            val result = pipraPayApi.createCharge(
+                rawBaseUrl = activeConfig.baseUrl,
+                fullName = fullName,
+                emailOrMobile = emailOrMobile,
+                amount = amount,
+                currency = activeConfig.currency,
+                orderId = orderId,
+                localUserId = uid,
+                firebaseUid = _onlineAuth.value?.uid,
+                preferredMethod = cleanMethod
+            )
+
+            result.onSuccess { charge ->
+                val session = PendingPipraPaySession(
+                    ppId = charge.ppId,
+                    orderId = charge.orderId,
+                    checkoutUrl = charge.checkoutUrl,
+                    requestedAmount = charge.requestedAmount,
+                    localUserId = uid,
+                    baseUrl = activeConfig.baseUrl,
+                    createdAtMillis = System.currentTimeMillis(),
+                    selectedMethod = cleanMethod
+                )
+                pipraPayRepo.savePendingSession(session)
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    phase = PipraPayUiPhase.CHECKOUT_OPEN,
+                    activeSession = session,
+                    pendingSession = session,
+                    errorMessage = null,
+                    statusMessage = ""
+                )
+                onCheckoutOpened()
+            }.onFailure { err ->
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    phase = PipraPayUiPhase.IDLE,
+                    errorMessage = err.message ?: "Failed to create PipraPay checkout session."
+                )
+            }
+        }
+    }
+
+    fun onPipraPayRedirectSuccess(returnedPpId: String?) {
+        val resolvedPpId = returnedPpId?.trim().takeIf { !it.isNullOrBlank() }
+            ?: _pipraPayUiState.value.activeSession?.ppId
+            ?: _pipraPayUiState.value.pendingSession?.ppId
+        if (resolvedPpId.isNullOrBlank()) {
+            _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                phase = PipraPayUiPhase.FAILED,
+                errorMessage = "Could not detect PipraPay payment reference ID. Please retry verification."
+            )
+            return
+        }
+        verifyPipraPayPayment(resolvedPpId)
+    }
+
+    fun onPipraPayCheckoutCancelled() {
+        _pipraPayUiState.value = _pipraPayUiState.value.copy(
+            phase = PipraPayUiPhase.CANCELLED,
+            errorMessage = "Checkout was closed before return confirmation. If you already completed the transfer, tap Verify Payment Again."
+        )
+    }
+
+    fun verifyPipraPayPayment(ppId: String) {
+        if (blockIfDeviceCompromised("Payment verification")) {
+            _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                phase = PipraPayUiPhase.FAILED,
+                errorMessage = "Payment verification blocked: ${_securityAudit.value.restrictionSummary}"
+            )
+            return
+        }
+        val cleanPpId = ppId.trim()
+        if (cleanPpId.isEmpty() || pipraPayVerifyInFlight) return
+        pipraPayVerifyInFlight = true
+
+        viewModelScope.launch {
+            try {
+                val uid = currentLocalUserId()
+                if (uid <= 0L) {
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = PipraPayUiPhase.FAILED,
+                        errorMessage = "No active user session found to credit."
+                    )
+                    return@launch
+                }
+
+                val pending = _pipraPayUiState.value.activeSession
+                    ?.takeIf { it.ppId == cleanPpId }
+                    ?: _pipraPayUiState.value.pendingSession?.takeIf { it.ppId == cleanPpId }
+                    ?: pipraPayRepo.loadPendingSession(uid)
+
+                val baseUrl = pending?.baseUrl?.takeIf { it.isNotBlank() }
+                    ?: pipraPayConfig.value.baseUrl
+
+                _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                    phase = PipraPayUiPhase.VERIFYING,
+                    errorMessage = null,
+                    statusMessage = "Verifying payment $cleanPpId directly with PipraPay..."
+                )
+
+                val verifyResult = pipraPayApi.verifyPayment(baseUrl, cleanPpId)
+                verifyResult.onFailure { err ->
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = PipraPayUiPhase.FAILED,
+                        errorMessage = err.message ?: "Could not reach PipraPay to verify payment. Tap Verify again."
+                    )
+                    return@launch
+                }
+
+                val verified = verifyResult.getOrThrow()
+                if (!verified.isCompleted) {
+                    val statusLower = verified.status.lowercase()
+                    val isTerminalFailure = statusLower in setOf("cancelled", "canceled", "failed", "expired", "refunded")
+                    if (isTerminalFailure) {
+                        pipraPayRepo.clearPendingSession()
+                    }
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = if (statusLower.startsWith("cancel")) PipraPayUiPhase.CANCELLED else PipraPayUiPhase.FAILED,
+                        pendingSession = if (isTerminalFailure) null else _pipraPayUiState.value.pendingSession,
+                        errorMessage = "PipraPay status: ${verified.status.uppercase()}. " +
+                            if (isTerminalFailure) {
+                                "This payment was not completed."
+                            } else {
+                                "If you just paid via bKash/Nagad/Rocket, wait a few seconds and tap Verify Payment Again."
+                            }
+                    )
+                    return@launch
+                }
+
+                val creditAmount = verified.verifiedAmount.takeIf { it > 0.0 }
+                    ?: pending?.requestedAmount
+                    ?: 0.0
+
+                if (creditAmount <= 0.0) {
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = PipraPayUiPhase.FAILED,
+                        errorMessage = "PipraPay verified the payment, but returned an invalid amount."
+                    )
+                    return@launch
+                }
+
+                val resolvedMethod = verified.paymentMethod.takeIf {
+                    it.isNotBlank() && !it.equals("PipraPay", ignoreCase = true)
+                } ?: pending?.selectedMethod?.takeIf { it.isNotBlank() }
+                    ?: verified.paymentMethod.ifBlank { "PipraPay" }
+
+                // Cloud idempotency lock (prevents cross-device duplicate crediting for signed-in users)
+                val cloudLock = pipraPayRepo.acquireCloudIdempotencyLock(
+                    ppId = verified.ppId,
+                    orderId = pending?.orderId ?: "PP-$cleanPpId",
+                    verifiedAmount = creditAmount,
+                    paymentMethod = resolvedMethod,
+                    gatewayTrxId = verified.transactionId
+                )
+                if (cloudLock is CloudIdempotencyOutcome.AlreadyCredited) {
+                    pipraPayRepo.clearPendingSession()
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = PipraPayUiPhase.IDLE,
+                        activeSession = null,
+                        pendingSession = null,
+                        errorMessage = null
+                    )
+                    _feedbackMessage.value = "Payment ${verified.ppId} was already credited to your wallet."
+                    return@launch
+                }
+
+                // Atomic local Room transaction (keyed strictly by PP:<ppId>)
+                walletRepo.creditVerifiedPipraPayDeposit(
+                    userId = uid,
+                    ppId = verified.ppId,
+                    verifiedAmount = creditAmount,
+                    paymentMethod = resolvedMethod,
+                    senderNumber = verified.senderNumber,
+                    gatewayTrxId = verified.transactionId
+                ).onSuccess { (updatedWallet, freshlyCredited) ->
+                    pipraPayRepo.clearPendingSession()
+                    if (freshlyCredited) {
+                        launch {
+                            multiplayerRepo.syncWalletSummaryToCloud(updatedWallet)
+                            multiplayerRepo.appendCloudWalletLedgerEntry(
+                                walletBucket = "TOURNAMENT",
+                                kind = "DEPOSIT_APPROVED",
+                                amountDelta = creditAmount,
+                                note = "PipraPay Auto Deposit ($resolvedMethod) • ${verified.ppId}"
+                            )
+                            repository.triggerAdminMasterDriveAutoSync()
+                        }
+                        _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                            phase = PipraPayUiPhase.CREDITED,
+                            activeSession = null,
+                            pendingSession = null,
+                            creditedAmount = creditAmount,
+                            creditedMethod = resolvedMethod,
+                            creditedPpId = verified.ppId,
+                            errorMessage = null,
+                            statusMessage = "Instant deposit credited!"
+                        )
+                        _feedbackMessage.value = "৳${creditAmount.toInt()} auto-credited via PipraPay ($resolvedMethod)!"
+                    } else {
+                        _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                            phase = PipraPayUiPhase.IDLE,
+                            activeSession = null,
+                            pendingSession = null,
+                            errorMessage = null
+                        )
+                        _feedbackMessage.value = "Payment ${verified.ppId} was already credited to your Tournament Wallet."
+                    }
+                }.onFailure { err ->
+                    _pipraPayUiState.value = _pipraPayUiState.value.copy(
+                        phase = PipraPayUiPhase.FAILED,
+                        errorMessage = err.message ?: "Failed to credit wallet after verification. Tap Verify to retry."
+                    )
+                }
+            } finally {
+                pipraPayVerifyInFlight = false
+            }
+        }
+    }
+
+    fun dismissPipraPayOverlay() {
+        _pipraPayUiState.value = _pipraPayUiState.value.copy(
+            phase = PipraPayUiPhase.IDLE,
+            activeSession = null,
+            errorMessage = null,
+            statusMessage = ""
+        )
+    }
+
+    fun discardPendingPipraPaySession() {
+        pipraPayRepo.clearPendingSession()
+        _pipraPayUiState.value = _pipraPayUiState.value.copy(
+            pendingSession = null,
+            activeSession = null,
+            errorMessage = null
+        )
     }
 }
 

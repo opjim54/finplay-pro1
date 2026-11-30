@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AttachFile
@@ -42,11 +44,9 @@ import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
@@ -126,6 +126,7 @@ fun NotesStudioTab(
     var selectedColorFilter by remember { mutableStateOf<Long?>(null) }
     var sortOrder by remember { mutableStateOf(NoteSortOrder.PINNED_MODIFIED) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var isGridView by remember { mutableStateOf(false) }
 
     var selectionMode by remember { mutableStateOf(false) }
     val selectedNoteIds = remember { mutableStateListOf<Long>() }
@@ -202,7 +203,7 @@ fun NotesStudioTab(
             }
         }
 
-        // Labels, Color Filter & Sort/Bulk Bar
+        // Labels, Grid Toggle & Sort/Bulk Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -221,12 +222,22 @@ fun NotesStudioTab(
                     )
                 }
             }
+            IconButton(
+                onClick = { isGridView = !isGridView },
+                modifier = Modifier.testTag("notes_layout_toggle_btn")
+            ) {
+                Icon(
+                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.Notes else Icons.Default.ColorLens,
+                    contentDescription = if (isGridView) "List view" else "2-Column Grid view",
+                    tint = if (isGridView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Box {
                 IconButton(
                     onClick = { sortMenuExpanded = true },
                     modifier = Modifier.testTag("notes_sort_btn")
                 ) {
-                    Icon(Icons.Default.Sort, contentDescription = "Sort notes")
+                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort notes")
                 }
                 DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                     NoteSortOrder.entries.forEach { order ->
@@ -343,19 +354,64 @@ fun NotesStudioTab(
             }
         }
 
-        // Notes List
+        // Notes List or 2-Column Visual Grid
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 88.dp),
+            contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (filteredNotes.isEmpty()) {
                 item {
                     EmptyStateView(
-                        icon = Icons.Default.Notes,
+                        icon = Icons.AutoMirrored.Filled.Notes,
                         title = strings.keepNotesTab,
                         subtitle = strings.noDataYet
                     )
+                }
+            } else if (isGridView) {
+                val rows = filteredNotes.chunked(2)
+                items(rows, key = { pair -> "grid_${pair.first().id}" }) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { note ->
+                            val noteReminders = reminders.count { it.targetType == "NOTE" && it.targetId == note.id && !it.isDismissed }
+                            val isSelected = note.id in selectedNoteIds
+                            Box(modifier = Modifier.weight(1f)) {
+                                KeepNoteCardPro(
+                                    note = note,
+                                    reminderCount = noteReminders,
+                                    selectionMode = selectionMode,
+                                    isSelected = isSelected,
+                                    compactGrid = true,
+                                    onClick = {
+                                        if (selectionMode) {
+                                            if (isSelected) selectedNoteIds.remove(note.id) else selectedNoteIds.add(note.id)
+                                        } else {
+                                            onOpenNote(note)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selectionMode = true
+                                        if (!isSelected) selectedNoteIds.add(note.id)
+                                    },
+                                    onTogglePin = { onSaveNote(note.copy(isPinned = !note.isPinned)) },
+                                    onToggleFavorite = { onSaveNote(note.copy(isFavorite = !note.isFavorite)) },
+                                    onToggleArchive = { onSaveNote(note.copy(isArchived = !note.isArchived, isPinned = false)) },
+                                    onTrashOrRestore = { onSaveNote(note.copy(isTrashed = !note.isTrashed, isPinned = false)) },
+                                    onDeleteForever = { onDeleteNoteForever(note.id) },
+                                    onToggleChecklistItem = { itemId ->
+                                        val updated = NoteJsonCodec.decodeChecklist(note.checklistJson).map { item ->
+                                            if (item.id == itemId) item.copy(checked = !item.checked) else item
+                                        }
+                                        onSaveNote(note.copy(checklistJson = NoteJsonCodec.encodeChecklist(updated)))
+                                    }
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             } else {
                 items(filteredNotes, key = { it.id }) { note ->
@@ -366,6 +422,7 @@ fun NotesStudioTab(
                         reminderCount = noteReminders,
                         selectionMode = selectionMode,
                         isSelected = isSelected,
+                        compactGrid = false,
                         onClick = {
                             if (selectionMode) {
                                 if (isSelected) selectedNoteIds.remove(note.id) else selectedNoteIds.add(note.id)
@@ -464,6 +521,7 @@ private fun KeepNoteCardPro(
     reminderCount: Int,
     selectionMode: Boolean,
     isSelected: Boolean,
+    compactGrid: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onTogglePin: () -> Unit,
@@ -515,7 +573,7 @@ private fun KeepNoteCardPro(
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(if (compactGrid) 11.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -524,65 +582,71 @@ private fun KeepNoteCardPro(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (selectionMode) {
                         Icon(
                             if (isSelected) Icons.Default.CheckCircle else Icons.Default.CheckBox,
                             contentDescription = "Select note",
                             tint = if (isSelected) MaterialTheme.colorScheme.primary else contentTint.copy(alpha = 0.5f),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     if (note.isLocked) {
-                        Icon(Icons.Default.Lock, contentDescription = "Locked note", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Lock, contentDescription = "Locked note", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
                     }
                     Text(
                         text = note.title.ifBlank { strings.editNote },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (compactGrid) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = contentTint,
-                        maxLines = 1,
+                        maxLines = if (compactGrid) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!note.isTrashed) {
-                        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (note.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = "Favorite",
-                                tint = if (note.isFavorite) financeColors.champagneGold else contentTint.copy(alpha = 0.65f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                        if (!compactGrid) {
+                            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    if (note.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (note.isFavorite) financeColors.champagneGold else contentTint.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                        IconButton(onClick = onTogglePin, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onTogglePin, modifier = Modifier.size(if (compactGrid) 28.dp else 32.dp)) {
                             Icon(
                                 if (note.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                 contentDescription = strings.pinNote,
                                 tint = if (note.isPinned) MaterialTheme.colorScheme.primary else contentTint.copy(alpha = 0.65f),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (compactGrid) 16.dp else 18.dp)
                             )
                         }
-                        IconButton(onClick = onToggleArchive, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (note.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
-                                contentDescription = if (note.isArchived) strings.unarchiveNote else strings.archiveNote,
-                                tint = contentTint.copy(alpha = 0.65f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                        if (!compactGrid) {
+                            IconButton(onClick = onToggleArchive, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    if (note.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                    contentDescription = if (note.isArchived) strings.unarchiveNote else strings.archiveNote,
+                                    tint = contentTint.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     } else {
                         IconButton(onClick = onTrashOrRestore, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Default.RestoreFromTrash, contentDescription = strings.restore, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }
                     }
-                    IconButton(
-                        onClick = { if (note.isTrashed) onDeleteForever() else onTrashOrRestore() },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    if (!compactGrid || note.isTrashed) {
+                        IconButton(
+                            onClick = { if (note.isTrashed) onDeleteForever() else onTrashOrRestore() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

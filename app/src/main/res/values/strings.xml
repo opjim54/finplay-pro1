@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">FinPlay Pro</string>
     <string name="widget_description">FinPlay Pro balance summary</string>
+    <string name="default_web_client_id" translatable="false">107187305250-o2ctoe8n1t65u7hrvrcm1l26b8607qof.apps.googleusercontent.com</string>
 </resources>

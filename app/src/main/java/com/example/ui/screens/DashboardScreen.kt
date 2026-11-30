@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -40,9 +42,7 @@ import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -102,10 +102,13 @@ import com.example.ui.components.InteractivePieDonutChart
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.LivePulseDot
 import com.example.ui.components.MoneyText
+import com.example.ui.components.RoyalThemeQuickToggleButton
 import com.example.ui.components.TransactionItemCard
 import com.example.ui.theme.HeroGradientEnd
 import com.example.ui.theme.HeroGradientStart
 import com.example.ui.theme.LocalFinanceColors
+import com.example.ui.theme.LocalMidnightRoyalColors
+import com.example.ui.theme.ThemeMode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -144,10 +147,12 @@ fun DashboardScreen(
     onOpenNotifications: () -> Unit,
     onOpenDriveBackup: () -> Unit,
     onOpenAllTransactions: () -> Unit,
-    onOpenBudgets: () -> Unit
+    onOpenBudgets: () -> Unit,
+    onThemeChange: (ThemeMode) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val financeColors = LocalFinanceColors.current
+    val royal = LocalMidnightRoyalColors.current
     val catMap = remember(categories) { categories.associateBy { it.id } }
     val accMap = remember(accounts) { accounts.associateBy { it.id } }
     var chartTab by remember { mutableIntStateOf(0) } // 0=30-Day Cashflow, 1=Bar, 2=Pie, 3=Area
@@ -252,7 +257,8 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = pColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 104.dp)
                                 )
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
@@ -263,6 +269,11 @@ fun DashboardScreen(
                             }
                         }
 
+                        RoyalThemeQuickToggleButton(
+                            currentMode = prefs.themeMode,
+                            onSelectMode = onThemeChange
+                        )
+
                         IconButton(
                             onClick = onOpenGamesArena,
                             modifier = Modifier
@@ -272,7 +283,7 @@ fun DashboardScreen(
                             Icon(
                                 Icons.Default.SportsEsports,
                                 contentDescription = strings.gamesArenaTitle,
-                                tint = financeColors.champagneGold
+                                tint = royal.gold
                             )
                         }
 
@@ -304,8 +315,8 @@ fun DashboardScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(HeroGradientStart, HeroGradientEnd)))
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.linearGradient(listOf(royal.heroStart, royal.heroEnd)))
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_emerald_hero_1794656207945),
@@ -326,11 +337,22 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = strings.totalBalance,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFFD1FAE5)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${activeProfile?.name ?: "Personal"} • ${strings.totalBalance}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFFD1FAE5),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (prefs.language == com.example.i18n.AppLanguage.BANGLA) "অফলাইন রেডি • আলাদা প্রোফাইল হিসাব" else "Offline Ready • Isolated Profile Ledger",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA7F3D0).copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
@@ -341,7 +363,7 @@ fun DashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            Icons.Default.TrendingUp,
+                                            Icons.AutoMirrored.Filled.TrendingUp,
                                             contentDescription = null,
                                             tint = Color(0xFFFDE68A),
                                             modifier = Modifier.size(13.dp)
@@ -688,17 +710,18 @@ fun DashboardScreen(
                 }
             }
 
-            // Financial Health Score Gauge & Combined All-Profiles Net Worth
+            // Financial Health Score Gauge & Active Profile Isolated Balance
             if (deepAnalytics != null) {
                 item {
+                    val activeName = activeProfile?.name ?: "Personal"
                     FinancialHealthGaugeCard(
                         score = deepAnalytics.financialHealthScore,
-                        allProfilesNetWorth = allProfilesNetWorth,
-                        profileCount = profileCount.coerceAtLeast(1),
+                        allProfilesNetWorth = metrics.totalBalance,
+                        profileCount = 1,
                         currencyCode = prefs.currencyCode,
                         insightText = deepAnalytics.insights.firstOrNull() ?: strings.startAddingTip,
                         titleLabel = strings.financialHealthScore,
-                        netWorthLabel = strings.allProfilesNetWorthLabel,
+                        netWorthLabel = "$activeName • ${strings.totalBalance}",
                         askAiLabel = strings.askAiCfoLabel,
                         onAskAi = onOpenAiAssistant,
                         onOpenAnalytics = onOpenAnalytics,
@@ -1040,7 +1063,7 @@ fun DashboardScreen(
             if (recentTransactions.isEmpty()) {
                 item {
                     EmptyStateView(
-                        icon = Icons.Default.ReceiptLong,
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
                         title = strings.noDataYet,
                         subtitle = strings.startAddingTip
                     )

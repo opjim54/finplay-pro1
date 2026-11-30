@@ -57,7 +57,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
         const val KEY_WDR_ROCKET = "play_wdr_rocket_enabled"
         const val KEY_WDR_BINANCE = "play_wdr_binance_enabled"
 
-        val ALL_INBUILT_GAME_IDS = listOf("LUDO", "SNAKES_LADDERS", "CARROM", "SHOLO_GUTI", "CHESS", "FRUIT_SLASH", "WAR_LAND")
+        val ALL_INBUILT_GAME_IDS = listOf("LUDO", "SNAKES_LADDERS", "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR", "FRUIT_SLASH", "WAR_LAND", "STRIKE_ARENA", "CAR_RACING")
 
         const val OFFLINE_WIN_COINS = 25.0
         const val OFFLINE_DRAW_COINS = 12.0
@@ -77,14 +77,14 @@ class PlayWalletRepository(private val db: AppDatabase) {
     }
 
     /**
-     * Enforces the strict 1-month (30-day) rolling retention cap on wallet transaction history:
-     * permanently deletes wallet ledger rows and resolved deposit/withdraw requests older than 30 days
-     * from the oldest end while keeping fresh history (and any unreviewed PENDING money requests) intact.
+     * Enforces the strict 30-day rolling retention cap on wallet transaction history:
+     * automatically and permanently deletes all wallet ledger rows and deposit/withdraw
+     * transaction history records older than 30 days.
      */
     suspend fun pruneOldWalletHistory(nowMillis: Long = System.currentTimeMillis()): Pair<Int, Int> {
         val cutoff = (nowMillis - WALLET_HISTORY_RETENTION_MS).coerceAtLeast(0L)
         val prunedLedger = db.playWalletLedgerDao().deleteOlderThan(cutoff)
-        val prunedRequests = db.playWalletRequestDao().deleteResolvedOlderThan(cutoff)
+        val prunedRequests = db.playWalletRequestDao().deleteAllOlderThan(cutoff)
         return prunedLedger to prunedRequests
     }
 
@@ -109,19 +109,34 @@ class PlayWalletRepository(private val db: AppDatabase) {
         val now = System.currentTimeMillis()
         val missingBots = mutableListOf<GameBotConfigEntity>()
         ALL_INBUILT_GAME_IDS.forEach { gameId ->
-            if (db.gameBotConfigDao().getByGameOnce(gameId) == null) {
+            val existing = db.gameBotConfigDao().getByGameOnce(gameId)
+            if (existing == null) {
                 missingBots += GameBotConfigEntity(
                     gameId = gameId,
                     botAccuracyPercent = when (gameId) {
+                        "CARROM" -> 95
+                        "STRIKE_ARENA" -> 42
+                        "CAR_RACING" -> 55
                         "CHESS" -> 70
                         "SHOLO_GUTI" -> 72
-                        "CARROM" -> 70
+                        "CONNECT_FOUR" -> 75
+                        "BALL_POOL" -> 72
                         else -> 65
                     },
-                    maxConcurrentSeats = 10,
+                    maxConcurrentSeats = when (gameId) {
+                        "WAR_LAND" -> 40
+                        "STRIKE_ARENA", "CAR_RACING" -> 18
+                        "LUDO" -> 15
+                        "SNAKES_LADDERS", "FRUIT_SLASH" -> 12
+                        else -> 10
+                    },
                     multiplayerEnabled = true,
                     updatedAt = now
                 )
+            } else if (gameId == "CARROM" && existing.botAccuracyPercent < 92) {
+                db.gameBotConfigDao().upsert(existing.copy(botAccuracyPercent = 95, updatedAt = now))
+            } else if (gameId == "WAR_LAND" && existing.maxConcurrentSeats < 20) {
+                db.gameBotConfigDao().upsert(existing.copy(maxConcurrentSeats = 40, updatedAt = now))
             }
         }
         if (missingBots.isNotEmpty()) {
@@ -145,13 +160,13 @@ class PlayWalletRepository(private val db: AppDatabase) {
     fun observeUserRequests(userId: Long): Flow<List<PlayWalletRequestEntity>> =
         db.playWalletRequestDao().observeByUser(userId).map { list ->
             val cutoff = System.currentTimeMillis() - WALLET_HISTORY_RETENTION_MS
-            list.filter { it.createdAt >= cutoff || it.status == WalletRequestStatus.PENDING }
+            list.filter { it.createdAt >= cutoff }
         }
 
     fun observeAllRequests(): Flow<List<PlayWalletRequestEntity>> =
         db.playWalletRequestDao().observeAll().map { list ->
             val cutoff = System.currentTimeMillis() - WALLET_HISTORY_RETENTION_MS
-            list.filter { it.createdAt >= cutoff || it.status == WalletRequestStatus.PENDING }
+            list.filter { it.createdAt >= cutoff }
         }
 
     fun observeLedger(userId: Long): Flow<List<PlayWalletLedgerEntity>> =
@@ -171,7 +186,11 @@ class PlayWalletRepository(private val db: AppDatabase) {
 
     suspend fun getBotConfigOnce(gameId: String): GameBotConfigEntity =
         db.gameBotConfigDao().getByGameOnce(gameId)
-            ?: GameBotConfigEntity(gameId = gameId, botAccuracyPercent = 65, maxConcurrentSeats = 10)
+            ?: GameBotConfigEntity(
+                gameId = gameId,
+                botAccuracyPercent = 65,
+                maxConcurrentSeats = maxOf(10, FirestoreMultiplayerRepository.quickMatchSeatCap(gameId) * 2)
+            )
 
     fun observeExternalTournaments(): Flow<List<ExternalTournamentEntity>> =
         db.externalTournamentDao().observeAll()
@@ -232,30 +251,109 @@ class PlayWalletRepository(private val db: AppDatabase) {
         require(cfg.isDepositEnabled(channel)) { "${channel.name} deposit is currently turned OFF by Admin" }
         val cleanPhone = senderNumber.trim()
         val cleanTrx = transactionId.trim()
-        require(amount >= cfg.minDeposit) { "Minimum deposit is ${cfg.minDeposit.toInt()}" }
+        require(amount.isFinite() && amount >= cfg.minDeposit) { "Minimum deposit is ${cfg.minDeposit.toInt()}" }
         require(cleanPhone.length in 4..64) {
             if (channel == WalletPaymentChannel.BINANCE) "Enter a valid Binance Pay ID or TRC20 address"
             else "Enter a valid sender account number"
         }
         require(cleanTrx.length in 4..64) { "Enter a valid Transaction ID / Order ID" }
 
-        val user = db.userDao().getById(userId)
-        val now = System.currentTimeMillis()
-        val entity = PlayWalletRequestEntity(
-            ownerUserId = userId,
-            usernameSnapshot = user?.username ?: "user_$userId",
-            requestType = WalletRequestType.DEPOSIT,
-            channel = channel,
-            amount = amount,
-            accountNumber = cleanPhone,
-            transactionId = cleanTrx,
-            status = WalletRequestStatus.PENDING,
-            createdAt = now,
-            updatedAt = now
-        )
-        val id = db.playWalletRequestDao().insert(entity)
-        pruneOldWalletHistory(now)
-        entity.copy(id = id)
+        db.withTransaction {
+            val duplicateTrx = db.playWalletRequestDao().getByTransactionId(cleanTrx)
+            require(duplicateTrx == null) { "This Transaction ID ($cleanTrx) has already been submitted!" }
+            val user = db.userDao().getById(userId)
+            val now = System.currentTimeMillis()
+            val entity = PlayWalletRequestEntity(
+                ownerUserId = userId,
+                usernameSnapshot = user?.username ?: "user_$userId",
+                requestType = WalletRequestType.DEPOSIT,
+                channel = channel,
+                amount = amount,
+                accountNumber = cleanPhone,
+                transactionId = cleanTrx,
+                status = WalletRequestStatus.PENDING,
+                createdAt = now,
+                updatedAt = now
+            )
+            val id = db.playWalletRequestDao().insert(entity)
+            entity.copy(id = id)
+        }.also { pruneOldWalletHistory() }
+    }
+
+    /**
+     * Atomically and idempotently credits a PipraPay-verified deposit into the user's
+     * Tournament Wallet (`tournamentBalance`). Keyed strictly by `PP:<ppId>` inside a
+     * Room database transaction so retries, replays, or double-taps can NEVER double-credit.
+     */
+    suspend fun creditVerifiedPipraPayDeposit(
+        userId: Long,
+        ppId: String,
+        verifiedAmount: Double,
+        paymentMethod: String,
+        senderNumber: String,
+        gatewayTrxId: String
+    ): Result<Pair<PlayWalletEntity, Boolean>> = runCatching {
+        val cleanPpId = ppId.trim()
+        require(cleanPpId.isNotEmpty()) { "Missing PipraPay transaction reference (pp_id)." }
+        require(verifiedAmount.isFinite() && verifiedAmount > 0.0) { "Verified PipraPay amount must be positive." }
+
+        val idempotencyKey = "PP:$cleanPpId"
+        val channel = mapPipraPayChannel(paymentMethod)
+        val methodLabel = paymentMethod.trim().ifBlank { "PipraPay" }
+
+        db.withTransaction {
+            val existing = db.playWalletRequestDao().getByTransactionId(idempotencyKey)
+            if (existing != null) {
+                return@withTransaction getWalletOnce(userId) to false
+            }
+
+            val now = System.currentTimeMillis()
+            val user = db.userDao().getById(userId)
+            val wallet = getWalletOnce(userId)
+            val creditedWallet = wallet.copy(
+                tournamentBalance = wallet.tournamentBalance + verifiedAmount,
+                updatedAt = now
+            )
+            db.playWalletDao().upsert(creditedWallet)
+
+            val auditRequest = PlayWalletRequestEntity(
+                ownerUserId = userId,
+                usernameSnapshot = user?.username ?: "user_$userId",
+                requestType = WalletRequestType.DEPOSIT,
+                channel = channel,
+                amount = verifiedAmount,
+                accountNumber = senderNumber.trim().ifBlank { methodLabel },
+                transactionId = idempotencyKey,
+                status = WalletRequestStatus.APPROVED,
+                adminNote = "AUTO-VERIFIED (PipraPay • $methodLabel • Trx: ${gatewayTrxId.ifBlank { cleanPpId }})",
+                createdAt = now,
+                updatedAt = now
+            )
+            db.playWalletRequestDao().insert(auditRequest)
+
+            db.playWalletLedgerDao().insert(
+                PlayWalletLedgerEntity(
+                    ownerUserId = userId,
+                    walletBucket = "TOURNAMENT",
+                    kind = WalletLedgerKind.DEPOSIT_APPROVED,
+                    amountDelta = verifiedAmount,
+                    note = "PipraPay Auto Deposit ($methodLabel) • $cleanPpId",
+                    createdAt = now
+                )
+            )
+
+            creditedWallet to true
+        }.also { pruneOldWalletHistory() }
+    }
+
+    private fun mapPipraPayChannel(paymentMethod: String): WalletPaymentChannel {
+        val lower = paymentMethod.lowercase()
+        return when {
+            lower.contains("nagad") -> WalletPaymentChannel.NAGAD
+            lower.contains("rocket") -> WalletPaymentChannel.ROCKET
+            lower.contains("binance") || lower.contains("usdt") -> WalletPaymentChannel.BINANCE
+            else -> WalletPaymentChannel.BKASH
+        }
     }
 
     /**
@@ -272,7 +370,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
         val cfg = getPaymentConfigOnce()
         require(cfg.isWithdrawEnabled(channel)) { "${channel.name} withdrawal is currently turned OFF by Admin" }
         val cleanPhone = receiverNumber.trim()
-        require(amount >= cfg.minWithdraw) { "Minimum withdrawal is ${cfg.minWithdraw.toInt()}" }
+        require(amount.isFinite() && amount >= cfg.minWithdraw) { "Minimum withdrawal is ${cfg.minWithdraw.toInt()}" }
         require(cleanPhone.length in 4..64) {
             if (channel == WalletPaymentChannel.BINANCE) "Enter a valid Binance Pay ID or USDT TRC20 address"
             else "Enter a valid receiver account number"
@@ -340,7 +438,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
         userId: Long,
         amount: Double
     ): Result<PlayWalletEntity> = runCatching {
-        require(amount > 0.0) { "Transfer amount must be positive" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be positive" }
         db.withTransaction {
             val wallet = getWalletOnce(userId)
             require(wallet.tournamentBalance >= amount) { "Insufficient Tournament Wallet balance" }
@@ -380,6 +478,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
         gameId: String,
         entryFee: Double
     ): Result<PlayWalletEntity> = runCatching {
+        require(entryFee.isFinite() && entryFee >= 0.0) { "Invalid entry fee" }
         if (entryFee <= 0.0) return@runCatching getWalletOnce(userId)
         db.withTransaction {
             val wallet = getWalletOnce(userId)
@@ -428,7 +527,11 @@ class PlayWalletRepository(private val db: AppDatabase) {
      * Tournament Match Settlement:
      * - WIN  -> Prize credited to WINNING BALANCE (withdrawable!).
      * - LOSS -> 100% of entryFee automatically credited as Cashback into GAME WALLET!
-     * - DRAW -> 100% of entryFee refunded to TOURNAMENT WALLET.
+     * - DRAW -> 100% of entryFee refunded to TOURNAMENT WALLET (0% admin commission).
+     *
+     * Admin Commission Accounting (Real Players Only):
+     * - PvP (`isVsBot == false`): Real pool = `entryFee * realPlayerCount` (e.g., 2 real players).
+     * - Vs Bot (`isVsBot == true`): Real pool = `entryFee * 1` ONLY (Bot entry = ৳0, NEVER counted!).
      */
     suspend fun settleTournamentMatch(
         userId: Long,
@@ -436,7 +539,10 @@ class PlayWalletRepository(private val db: AppDatabase) {
         entryFee: Double,
         outcome: GameMatchResult,
         prizeMultiplier: Double = 1.8,
-        explicitWinPrize: Double? = null
+        explicitWinPrize: Double? = null,
+        isVsBot: Boolean = false,
+        realPlayerCount: Int = if (isVsBot) 1 else 2,
+        commissionPercent: Double = com.example.domain.games.TournamentCommissionCalculator.DEFAULT_COMMISSION_PERCENT
     ): Result<TournamentSettlementReceipt> = runCatching {
         if (entryFee <= 0.0) {
             return@runCatching TournamentSettlementReceipt(
@@ -469,17 +575,24 @@ class PlayWalletRepository(private val db: AppDatabase) {
                             createdAt = now
                         )
                     )
-                    val grossPool = entryFee * 2.0
-                    val commission = (grossPool - prize).coerceAtLeast(0.0)
-                    if (commission > 0.0) {
+                    val comm = com.example.domain.games.TournamentCommissionCalculator.calculateMatchCommission(
+                        gameId = gameId,
+                        entryFee = entryFee,
+                        outcome = GameMatchResult.WIN,
+                        isVsBot = isVsBot,
+                        prizePaid = prize,
+                        realPlayerCount = realPlayerCount,
+                        commissionPercent = commissionPercent
+                    )
+                    if (comm.shouldRecord && comm.commissionAmount > 0.0) {
                         db.adminEarningDao().insert(
                             AdminEarningEntity(
                                 gameId = gameId.uppercase(),
-                                sourceType = "INBUILT_MATCH",
-                                referenceTitle = "$gameId Tournament Commission (Entry ৳${entryFee.toInt()} | Prize ৳${prize.toInt()})",
-                                grossPool = grossPool,
-                                prizePaid = prize,
-                                commissionAmount = commission,
+                                sourceType = comm.sourceType,
+                                referenceTitle = comm.referenceTitle,
+                                grossPool = comm.realGrossPool,
+                                prizePaid = comm.prizePaid,
+                                commissionAmount = comm.commissionAmount,
                                 createdAt = now
                             )
                         )
@@ -505,6 +618,29 @@ class PlayWalletRepository(private val db: AppDatabase) {
                             createdAt = now
                         )
                     )
+                    // In Vs-Bot matches, log real-player-only commission strictly on the 1 real player's entry (Bot = ৳0)
+                    val comm = com.example.domain.games.TournamentCommissionCalculator.calculateMatchCommission(
+                        gameId = gameId,
+                        entryFee = entryFee,
+                        outcome = GameMatchResult.LOSS,
+                        isVsBot = isVsBot,
+                        prizePaid = 0.0,
+                        realPlayerCount = realPlayerCount,
+                        commissionPercent = commissionPercent
+                    )
+                    if (comm.shouldRecord && comm.commissionAmount > 0.0) {
+                        db.adminEarningDao().insert(
+                            AdminEarningEntity(
+                                gameId = gameId.uppercase(),
+                                sourceType = comm.sourceType,
+                                referenceTitle = comm.referenceTitle,
+                                grossPool = comm.realGrossPool,
+                                prizePaid = comm.prizePaid,
+                                commissionAmount = comm.commissionAmount,
+                                createdAt = now
+                            )
+                        )
+                    }
                     TournamentSettlementReceipt(gameId, outcome, entryFee, cashback, "GAME", updated)
                 }
 
@@ -546,7 +682,9 @@ class PlayWalletRepository(private val db: AppDatabase) {
                 "Not enough Game Wallet coins! Transfer from Tournament Wallet or earn 100% Loss Cashback."
             }
             val newGameBalance = (wallet.gameBalance - item.priceGameCoins).coerceAtLeast(0.0)
-            val updatedWallet = if (item.isConsumable) {
+            val updatedWallet = if (item.category == ArmoryItemCategory.VOICE_PACK && item.voiceDurationSeconds > 0) {
+                PlayArmoryCatalog.applyVoicePackPurchase(wallet, item, now)
+            } else if (item.isConsumable) {
                 val charges = PlayArmoryCatalog.parseSkillCharges(wallet.skillChargesJson).toMutableMap()
                 charges[item.id] = (charges[item.id] ?: 0) + 1
                 wallet.copy(
@@ -568,6 +706,10 @@ class PlayWalletRepository(private val db: AppDatabase) {
                 when (item.category) {
                     ArmoryItemCategory.BOARD_SKIN -> base.copy(equippedBoardSkinId = item.id)
                     ArmoryItemCategory.AVATAR -> base.copy(equippedAvatarId = item.id)
+                    ArmoryItemCategory.CAR_BODY,
+                    ArmoryItemCategory.CAR_GUN,
+                    ArmoryItemCategory.CAR_LAUNCHER -> PlayArmoryCatalog.applyCarEquipmentEquip(base, item, now)
+                    ArmoryItemCategory.VOICE_PACK,
                     ArmoryItemCategory.SKILL,
                     ArmoryItemCategory.WAR_CHARACTER,
                     ArmoryItemCategory.WAR_WEAPON_SKIN,
@@ -589,6 +731,22 @@ class PlayWalletRepository(private val db: AppDatabase) {
                 )
             }
             updatedWallet
+        }
+    }
+
+    suspend fun consumeVoiceSeconds(userId: Long, deltaSeconds: Int): Int {
+        if (userId <= 0L || deltaSeconds <= 0) {
+            return if (userId > 0L) PlayArmoryCatalog.voiceSecondsRemaining(getWalletOnce(userId)) else 0
+        }
+        return db.withTransaction {
+            val wallet = getWalletOnce(userId)
+            val (updated, nextSec) = PlayArmoryCatalog.applyConsumeEquippedVoiceSeconds(
+                wallet = wallet,
+                deltaSeconds = deltaSeconds,
+                nowMillis = System.currentTimeMillis()
+            )
+            db.playWalletDao().upsert(updated)
+            nextSec
         }
     }
 
@@ -669,8 +827,14 @@ class PlayWalletRepository(private val db: AppDatabase) {
             ?: throw IllegalArgumentException("Item not found")
         db.withTransaction {
             val wallet = getWalletOnce(userId)
-            val owned = PlayArmoryCatalog.ownedItemSet(wallet)
-            require(item.priceGameCoins == 0.0 || item.id in owned) { "Unlock this item first" }
+            if (item.category == ArmoryItemCategory.VOICE_PACK) {
+                require(PlayArmoryCatalog.voicePackSeconds(wallet, item.id) > 0) {
+                    "Buy or top up ${item.titleEn} with Game Coins first!"
+                }
+            } else {
+                val owned = PlayArmoryCatalog.ownedItemSet(wallet)
+                require(item.priceGameCoins == 0.0 || item.id in owned) { "Unlock this item first" }
+            }
             equipArmoryItemInternal(wallet, item)
         }
     }
@@ -688,6 +852,18 @@ class PlayWalletRepository(private val db: AppDatabase) {
                 equippedAvatarId = item.id,
                 updatedAt = System.currentTimeMillis()
             )
+            ArmoryItemCategory.VOICE_PACK -> PlayArmoryCatalog.applyVoicePackEquip(
+                wallet = wallet,
+                item = item,
+                nowMillis = System.currentTimeMillis()
+            )
+            ArmoryItemCategory.CAR_BODY,
+            ArmoryItemCategory.CAR_GUN,
+            ArmoryItemCategory.CAR_LAUNCHER -> PlayArmoryCatalog.applyCarEquipmentEquip(
+                wallet = wallet,
+                item = item,
+                nowMillis = System.currentTimeMillis()
+            )
             ArmoryItemCategory.SKILL,
             ArmoryItemCategory.WAR_CHARACTER,
             ArmoryItemCategory.WAR_WEAPON_SKIN,
@@ -696,6 +872,47 @@ class PlayWalletRepository(private val db: AppDatabase) {
         }
         db.playWalletDao().upsert(updated)
         return updated
+    }
+
+    suspend fun saveCarHpPercent(userId: Long, hpPercent: Int): Result<PlayWalletEntity> = runCatching {
+        db.withTransaction {
+            val wallet = getWalletOnce(userId)
+            val updated = PlayArmoryCatalog.withCarHpPercent(wallet, hpPercent, System.currentTimeMillis())
+            db.playWalletDao().upsert(updated)
+            updated
+        }
+    }
+
+    suspend fun repairCarWithCoins(userId: Long): Result<Pair<PlayWalletEntity, Double>> = runCatching {
+        db.withTransaction {
+            val wallet = getWalletOnce(userId)
+            val currentHp = PlayArmoryCatalog.carHpPercent(wallet)
+            if (currentHp >= 100) {
+                return@withTransaction wallet to 0.0
+            }
+            val cost = PlayArmoryCatalog.carRepairCostCoins(currentHp)
+            require(wallet.gameBalance >= cost) {
+                "Need ${cost.toInt()} Game Coins to repair your car ($currentHp% HP). Play matches or transfer from Tournament Wallet!"
+            }
+            val now = System.currentTimeMillis()
+            val repaired = PlayArmoryCatalog.withCarHpPercent(
+                wallet = wallet.copy(gameBalance = (wallet.gameBalance - cost).coerceAtLeast(0.0)),
+                hpPercent = 100,
+                nowMillis = now
+            )
+            db.playWalletDao().upsert(repaired)
+            db.playWalletLedgerDao().insert(
+                PlayWalletLedgerEntity(
+                    ownerUserId = userId,
+                    walletBucket = "GAME",
+                    kind = WalletLedgerKind.ARMORY_PURCHASE,
+                    amountDelta = -cost,
+                    note = "Apex Fury 3D Pit Garage Repair ($currentHp% -> 100% HP)",
+                    createdAt = now
+                )
+            )
+            repaired to cost
+        }
     }
 
     suspend fun consumeSkillCharge(userId: Long, skillId: String): Result<PlayWalletEntity> = runCatching {
@@ -834,16 +1051,30 @@ class PlayWalletRepository(private val db: AppDatabase) {
                         updatedAt = now
                     )
                 )
-                db.playWalletLedgerDao().insert(
-                    PlayWalletLedgerEntity(
-                        ownerUserId = userId,
-                        walletBucket = if (fromTourney >= fromWin) "TOURNAMENT" else "WINNING",
-                        kind = WalletLedgerKind.EXTERNAL_TOURNAMENT_ENTRY,
-                        amountDelta = -t.entryFee,
-                        note = "Joined ${t.title} (${t.gameCategory})",
-                        createdAt = now
+                if (fromTourney > 0.0) {
+                    db.playWalletLedgerDao().insert(
+                        PlayWalletLedgerEntity(
+                            ownerUserId = userId,
+                            walletBucket = "TOURNAMENT",
+                            kind = WalletLedgerKind.EXTERNAL_TOURNAMENT_ENTRY,
+                            amountDelta = -fromTourney,
+                            note = "Joined ${t.title} (${t.gameCategory})",
+                            createdAt = now
+                        )
                     )
-                )
+                }
+                if (fromWin > 0.0) {
+                    db.playWalletLedgerDao().insert(
+                        PlayWalletLedgerEntity(
+                            ownerUserId = userId,
+                            walletBucket = "WINNING",
+                            kind = WalletLedgerKind.EXTERNAL_TOURNAMENT_ENTRY,
+                            amountDelta = -fromWin,
+                            note = "Joined ${t.title} (${t.gameCategory} • Winning)",
+                            createdAt = now
+                        )
+                    )
+                }
             }
 
             val user = db.userDao().getById(userId)
@@ -870,7 +1101,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
                         AdminEarningEntity(
                             gameId = t.gameCategory.uppercase(),
                             sourceType = "EXTERNAL_TOURNAMENT",
-                            referenceTitle = "${t.title} — ${pct.toInt()}% Fee (${entry.inGameName})",
+                            referenceTitle = "${t.title} — Real Player Join (${entry.inGameName} | ${pct.toInt()}% Fee)",
                             grossPool = t.entryFee,
                             prizePaid = (t.entryFee - commission).coerceAtLeast(0.0),
                             commissionAmount = commission,
@@ -1117,7 +1348,47 @@ class PlayWalletRepository(private val db: AppDatabase) {
             )
             db.playWalletRequestDao().update(updatedReq)
             updatedReq
-        }
+        }.also { pruneOldWalletHistory() }
+    }
+
+    suspend fun adminMarkPipraPayDepositRefunded(
+        requestId: Long,
+        refundNote: String
+    ): Result<PlayWalletRequestEntity> = runCatching {
+        db.withTransaction {
+            val req = db.playWalletRequestDao().getById(requestId)
+                ?: throw IllegalArgumentException("Deposit record not found")
+            require(req.requestType == WalletRequestType.DEPOSIT && req.status == WalletRequestStatus.APPROVED) {
+                "Only approved PipraPay deposits can be marked refunded"
+            }
+            val now = System.currentTimeMillis()
+            val wallet = getWalletOnce(req.ownerUserId)
+            val deducted = minOf(wallet.tournamentBalance, req.amount)
+            val updatedWallet = wallet.copy(
+                tournamentBalance = (wallet.tournamentBalance - deducted).coerceAtLeast(0.0),
+                updatedAt = now
+            )
+            db.playWalletDao().upsert(updatedWallet)
+            if (deducted > 0.0) {
+                db.playWalletLedgerDao().insert(
+                    PlayWalletLedgerEntity(
+                        ownerUserId = req.ownerUserId,
+                        walletBucket = "TOURNAMENT",
+                        kind = WalletLedgerKind.ADMIN_ADJUSTMENT,
+                        amountDelta = -deducted,
+                        note = "PipraPay Refund (${req.transactionId})",
+                        createdAt = now
+                    )
+                )
+            }
+            val updatedReq = req.copy(
+                status = WalletRequestStatus.REJECTED,
+                adminNote = "REFUNDED (PipraPay): ${refundNote.trim().ifBlank { req.transactionId }}",
+                updatedAt = now
+            )
+            db.playWalletRequestDao().update(updatedReq)
+            updatedReq
+        }.also { pruneOldWalletHistory() }
     }
 
     suspend fun adminMarkWithdrawalPaid(requestId: Long, adminNote: String = "Paid"): Result<PlayWalletRequestEntity> = runCatching {

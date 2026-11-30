@@ -37,7 +37,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class ProUpgradeFeaturesTest {
 
     @After
@@ -196,7 +196,7 @@ class ProUpgradeFeaturesTest {
             )
         )
         val snap = repo.buildFullDatabaseSnapshot()
-        assertEquals(4, snap.schemaVersion)
+        assertEquals(10, snap.schemaVersion)
         assertTrue(snap.taskLists.any { it.name == "University" })
         assertTrue(snap.noteVersions.any { it.noteId == noteId })
         assertTrue(snap.itemReminders.any { it.titleSnapshot == "Weekly Audit Alert" })
