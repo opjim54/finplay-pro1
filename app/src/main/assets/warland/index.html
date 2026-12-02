@@ -2221,6 +2221,24 @@
         }
         #bagDragGhost.visible { display: inline-flex; }
     </style>
+
+    <style id="wlPremiumPatch">
+        .hit-marker { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none; z-index: 60; opacity: 0; transform: scale(0.7); transition: opacity .12s ease-out, transform .12s ease-out; }
+        .hit-marker.show { opacity: 1; transform: scale(1); transition: none; }
+        .hit-marker i { position: absolute; width: 10px; height: 2.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 3px rgba(0,0,0,.8); }
+        .hit-marker i:nth-child(1) { left: 0; top: 6px; transform: rotate(45deg); }
+        .hit-marker i:nth-child(2) { right: 0; top: 6px; transform: rotate(-45deg); }
+        .hit-marker i:nth-child(3) { left: 0; bottom: 6px; transform: rotate(-45deg); }
+        .hit-marker i:nth-child(4) { right: 0; bottom: 6px; transform: rotate(45deg); }
+        .hit-marker.head i { background: #ef4444; }
+        .hit-marker.kill { transform: scale(1.35); }
+        .hit-marker.kill i { background: #f59e0b; height: 3px; }
+        .damage-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .35s ease-out;
+            background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(185,28,28,.55) 100%); }
+        .damage-vignette.show { opacity: 1; transition: none; }
+        @media (hover: none), (pointer: coarse) { #desktopControlsRibbon { display: none !important; } }
+        #matchOutcomeTitle { color: #fff !important; -webkit-text-fill-color: #fff !important; text-shadow: 0 2px 0 rgba(120,53,15,.55), 0 4px 14px rgba(0,0,0,.45) !important; }
+    </style>
 </head>
 <body>
     <div id="loadingOverlay">
@@ -2397,6 +2415,10 @@
             <div class="reticle-line reticle-right"></div>
             <div class="reticle-box"></div>
         </div>
+
+        <!-- Hit confirmation marker -->
+        <div id="hitMarker" class="hit-marker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div id="damageVignette" class="damage-vignette" aria-hidden="true"></div>
 
         <!-- Desktop Controls Quick Guide -->
         <div id="desktopControlsRibbon" class="desktop-hint">🖱️ Click Canvas to Look | WASD: Move | Shift: Sprint | X: Slide | Space: Jump | C: Crouch | Left-Click: Fire | Right-Click: Scope | G: Gloo | Q: Recon Drone | R: Reload</div>
@@ -2654,21 +2676,21 @@
 
     <!-- Core Three.js Engine Scripts -->
     <script src="js/three.min.js"></script>
-    <script src="js/GLTFLoader.js?v=27"></script>
-    <script src="js/animation_system.js?v=26"></script>
-    <script src="js/assets_loader.js?v=28"></script>
+    <script src="js/GLTFLoader.js?v=40"></script>
+    <script src="js/animation_system.js?v=40"></script>
+    <script src="js/assets_loader.js?v=40"></script>
     <script src="js/sounds.js?v=25"></script>
-    <script src="js/weapons.js?v=25"></script>
-    <script src="js/map.js?v=25"></script>
+    <script src="js/weapons.js?v=40"></script>
+    <script src="js/map.js?v=40"></script>
     <script src="js/weather.js?v=25"></script>
-    <script src="js/player.js?v=26"></script>
-    <script src="js/bot_ai.js?v=26"></script>
-    <script src="js/hud.js?v=25"></script>
+    <script src="js/player.js?v=40"></script>
+    <script src="js/bot_ai.js?v=40"></script>
+    <script src="js/hud.js?v=40"></script>
     <script src="js/hud_customizer.js?v=25"></script>
     <script src="js/multiplayer_p2p.js?v=26"></script>
     <script src="js/voice_chat.js?v=3"></script>
     <script src="js/bridge.js?v=26"></script>
-    <script src="js/engine.js?v=26"></script>
+    <script src="js/engine.js?v=40"></script>
     <script>
         (function () {
             var killFeedEl = document.getElementById('killFeed');

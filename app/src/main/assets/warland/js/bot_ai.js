@@ -10,7 +10,7 @@ const BOT_NAMES = [
 ];
 
 // Roster of Diverse 3D Character Archetypes (Female Operatives Only: Freya, Asian Agent, Agent Sophia)
-const BOT_ARCHETYPES = ['freya', 'female', 'asian', 'sophia', 'freya', 'asian', 'sophia', 'freya'];
+const BOT_ARCHETYPES = ['war_char_eva', 'asian', 'sophia', 'war_char_commando', 'war_char_neon', 'mercenary', 'war_char_cyborg', 'war_char_crimson', 'medic'];
 
 class BotAi {
     constructor(scene, map, id, name, spawnPos) {
@@ -53,6 +53,9 @@ class BotAi {
         this.animAccumDt = 0;
         this.animFrameCounter = id % 4;
         this.posture = 'STAND';
+        this.avoidTimer = 0;
+        this.avoidSign = 1;
+        this.stuckTime = 0;
 
         // Remote / Synced Emote & Online Peer Identity State
         this.activeEmote = null;
@@ -437,6 +440,7 @@ class BotAi {
             }
 
             const vy = this.isParachuteOpen ? this.parachuteGlideSpeed : this.skydiveSpeed;
+            const prevSkyY = this.position.y;
             this.position.y += vy * dt;
 
             // Drift toward ground target
@@ -450,7 +454,8 @@ class BotAi {
                 this.rotationY = Math.atan2(toTgt.x, toTgt.z) + Math.PI;
             }
 
-            const colResult = this.map.resolveCollision(this.position, this.position, 0.4, 1.8);
+            const groundUnder = this.map.probeGround(this.position.x, this.position.z, prevSkyY, 0.2);
+            const colResult = { groundY: groundUnder };
             if (this.position.y <= colResult.groundY + 0.1) {
                 this.position.y = colResult.groundY;
                 this.isSkydiving = false;
@@ -536,6 +541,29 @@ class BotAi {
                     bestDist = d;
                     bestTarget = { isPlayer: false, entity: other, position: other.position };
                 }
+            }
+        }
+
+        // Line-of-sight gate (throttled): never "see" or shoot targets through walls
+        if (bestTarget && this.map && typeof this.map.hasLineOfSight === 'function') {
+            this.losTimer = (this.losTimer || 0) - dt;
+            if (this.losTimer <= 0 || this._losTarget !== bestTarget.entity) {
+                this.losTimer = 0.3 + Math.random() * 0.25;
+                this._losTarget = bestTarget.entity;
+                const eye = this._losEye || (this._losEye = new THREE.Vector3());
+                const tgt = this._losTgt || (this._losTgt = new THREE.Vector3());
+                eye.set(this.position.x, this.position.y + 1.55, this.position.z);
+                tgt.set(bestTarget.position.x, bestTarget.position.y + 1.3, bestTarget.position.z);
+                this._losOk = this.map.hasLineOfSight(eye, tgt);
+            }
+            if (!this._losOk) {
+                // Hunt toward the last known position instead of shooting through walls
+                if (this.state === 'COMBAT') {
+                    this.state = 'PATROL';
+                    this.stateTimer = 2.0;
+                }
+                this.targetPos.set(bestTarget.position.x, 0, bestTarget.position.z);
+                bestTarget = null;
             }
         }
 
@@ -627,10 +655,22 @@ class BotAi {
             }
         }
 
+        // Obstacle avoidance: when blocked by a wall, steer around it for a short while
+        if (this.avoidTimer > 0 && moveDir.lengthSq() > 0.01) {
+            this.avoidTimer -= dt;
+            const ang = this.avoidSign * 1.25;
+            const c = Math.cos(ang), sN = Math.sin(ang);
+            const ax = moveDir.x * c - moveDir.z * sN;
+            const az = moveDir.x * sN + moveDir.z * c;
+            moveDir.set(ax, 0, az);
+            if (this.state !== 'COMBAT') this.rotationY = Math.atan2(moveDir.x, moveDir.z) + Math.PI;
+        }
+
         // Movement velocity
         this.velocity.x = moveDir.x * speed;
         this.velocity.z = moveDir.z * speed;
         this.velocity.y -= 25.0 * dt;
+        if (this.velocity.y < -55) this.velocity.y = -55;
 
         const nextPos = this._tmpNextPos.set(
             this.position.x + this.velocity.x * dt,
@@ -638,16 +678,43 @@ class BotAi {
             this.position.z + this.velocity.z * dt
         );
 
-        const colResult = this.map.resolveCollision(this.position, nextPos, 0.4, 1.8);
+        const prevX = this.position.x, prevZ = this.position.z;
+        if (!this._tmpResolved) this._tmpResolved = new THREE.Vector3();
+        const colResult = this.map.resolveCollision(this.position, nextPos, 0.4, 1.8, { out: this._tmpResolved });
         this.position.copy(colResult.position);
 
-        if (this.position.y <= colResult.groundY) {
-            this.position.y = colResult.groundY;
+        const gY = colResult.groundY;
+        if (this.position.y <= gY) {
+            this.position.y = gY;
             this.velocity.y = 0;
+            this.isGrounded = true;
+        } else if (this.isGrounded && this.velocity.y <= 0 && this.position.y - gY < 0.6) {
+            this.position.y = gY;
+            this.velocity.y = 0;
+        } else {
+            this.isGrounded = false;
+        }
+
+        // Stuck detection -> trigger avoidance steering
+        const wanted = speed * dt;
+        const movedDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+        if (moveDir.lengthSq() > 0.01 && movedDist < wanted * 0.4) {
+            this.stuckTime = (this.stuckTime || 0) + dt;
+            if (this.stuckTime > 0.3) {
+                this.stuckTime = 0;
+                this.avoidTimer = 0.7 + Math.random() * 0.8;
+                this.avoidSign = Math.random() < 0.5 ? -1 : 1;
+                if (this.state !== 'COMBAT') this.stateTimer = Math.min(this.stateTimer, 2.5);
+            }
+        } else if (this.stuckTime) {
+            this.stuckTime = Math.max(0, this.stuckTime - dt * 2);
         }
 
         this.mesh.position.copy(this.position);
-        this.mesh.rotation.y = this.rotationY;
+        // Smooth yaw (no snapping when strafing / retargeting)
+        let yawDiff = this.rotationY - this.mesh.rotation.y;
+        yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+        this.mesh.rotation.y += yawDiff * Math.min(1, dt * 10);
 
         // Fallback procedural limb animation ONLY for non-skinned rigs (skinned rigs updated above)
         const isMoving = moveDir.length() > 0.1;
@@ -852,38 +919,24 @@ class BotAi {
         const distToTgt = startPoint.distanceTo(targetPoint);
         let blocked = false;
 
-        if (window.gameEngine) {
-            // Check building colliders
-            if (window.gameEngine.map) {
-                for (const col of window.gameEngine.map.colliders) {
-                    if (!col.isObstacle) continue;
-                    const hitD = window.gameEngine.rayIntersectsAABB(startPoint, rayDir, col.min, col.max, distToTgt);
-                    if (hitD !== null && hitD < distToTgt - 0.3) {
-                        blocked = true;
-                        window.gameEngine.spawnBulletTracer(startPoint, startPoint.clone().addScaledVector(rayDir, hitD));
-                        break;
-                    }
-                }
-            }
-
-            // Check Gloo Walls
-            if (!blocked && window.gameEngine.glooWalls) {
-                for (const gw of window.gameEngine.glooWalls) {
-                    if (gw.isDestroyed || !gw.collider) continue;
-                    const hitD = window.gameEngine.rayIntersectsAABB(startPoint, rayDir, gw.collider.min, gw.collider.max, distToTgt);
-                    if (hitD !== null && hitD < distToTgt - 0.3) {
-                        blocked = true;
-                        gw.takeDamage(12);
-                        window.gameEngine.spawnBulletTracer(startPoint, startPoint.clone().addScaledVector(rayDir, hitD));
-                        break;
-                    }
-                }
+        const map = window.gameEngine && window.gameEngine.map;
+        if (map && typeof map.raycast === 'function') {
+            const hit = map.raycast(startPoint, rayDir, distToTgt);
+            if (hit && hit.dist < distToTgt - 0.3) {
+                blocked = true;
+                const col = hit.collider;
+                if (col && col.gloo && !col.gloo.isDestroyed) col.gloo.takeDamage(12);
+                window.gameEngine.spawnBulletTracer(startPoint, hit.point, 0xF59E0B);
             }
         }
 
         if (!blocked) {
             // Human-like hit accuracy vs spread miss
-            const hitChance = target.isPlayer ? 0.32 : 0.45;
+            const tv = target.entity && target.entity.velocity ? Math.hypot(target.entity.velocity.x, target.entity.velocity.z) : 0;
+            const distFactor = Math.max(0.35, 1.0 - distToTgt / 60);
+            const moveFactor = tv > 6 ? 0.6 : (tv > 1 ? 0.8 : 1.0);
+            const crouchFactor = (target.entity && target.entity.posture === 'CROUCH') ? 0.8 : ((target.entity && target.entity.posture === 'PRONE') ? 0.6 : 1.0);
+            const hitChance = (target.isPlayer ? 0.42 : 0.5) * distFactor * moveFactor * crouchFactor;
             const isHit = Math.random() < hitChance;
 
             if (isHit) {

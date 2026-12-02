@@ -132,6 +132,30 @@
             transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
 
+        #start-overlay { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, rgba(30,9,56,0.55), rgba(9,2,20,0.82)); }
+        #start-overlay.show { display: flex; }
+        .start-card { text-align: center; pointer-events: none; }
+        .start-emoji { font-size: 54px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.5)); }
+        .start-title { font-size: 40px; font-weight: 900; letter-spacing: 3px; background: linear-gradient(90deg,#fde047,#fb7185,#a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .start-sub { margin-top: 6px; color: #cbd5e1; font-size: 14px; font-weight: 700; }
+        .start-cta { margin-top: 22px; display: inline-block; padding: 12px 30px; border-radius: 999px; font-weight: 900; letter-spacing: 2px;
+            background: linear-gradient(135deg,#22c55e,#16a34a); box-shadow: 0 0 28px rgba(34,197,94,.55); animation: ctaPulse 1.2s ease-in-out infinite; }
+        @keyframes ctaPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+        .start-count { font-size: 86px; font-weight: 900; color: #fff; text-shadow: 0 0 30px rgba(168,85,247,.9); }
+        .start-count.pulse { animation: countPop .55s cubic-bezier(.2,1.6,.4,1); }
+        @keyframes countPop { 0% { transform: scale(2); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .float-score { position: absolute; z-index: 12; pointer-events: none; transform: translate(-50%,-50%); font-weight: 900; font-size: 22px; color: #fde047;
+            text-shadow: 0 2px 8px rgba(0,0,0,.6); animation: floatUp .8s ease-out forwards; }
+        @keyframes floatUp { 0% { opacity: 0; transform: translate(-50%,-30%) scale(.7); } 20% { opacity: 1; transform: translate(-50%,-60%) scale(1.1); } 100% { opacity: 0; transform: translate(-50%,-160%) scale(1); } }
+        #fs-flash { position: absolute; inset: 0; z-index: 18; pointer-events: none; opacity: 0; transition: opacity .25s; }
+        #fs-flash.show { opacity: .75; transition: none; }
+        #fs-toast { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%) translateY(20px); z-index: 40; background: rgba(15,23,42,.92);
+            border: 1px solid rgba(148,163,184,.35); color: #fff; padding: 10px 18px; border-radius: 12px; font-weight: 700; font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s; }
+        #fs-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .heart.pop { animation: heartPop .4s ease-out; }
+        @keyframes heartPop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
+
         #combo-banner.show {
             opacity: 1;
             transform: translateX(-50%) scale(1.1);
@@ -290,6 +314,19 @@
         </div>
     </div>
 
+    <!-- Tap-to-start overlay with countdown -->
+    <div id="start-overlay" class="show">
+        <div class="start-card">
+            <div class="start-emoji">🍉🔪</div>
+            <div class="start-title">FRUIT SLASH</div>
+            <div class="start-sub" id="start-best">Swipe across fruits • avoid 💣 bombs</div>
+            <div class="start-cta" id="start-cta">TAP TO START</div>
+            <div class="start-count" id="start-count"></div>
+        </div>
+    </div>
+    <div id="fs-flash"></div>
+    <div id="fs-toast"></div>
+
     <!-- Slicing Combo Banner -->
     <div id="combo-banner">COMBO x3! +30</div>
 
@@ -389,6 +426,20 @@
                     gain.connect(ctx.destination);
                     osc.start(now);
                     osc.stop(now + 0.45);
+                } else if (type === 'tick') {
+                    const o = ctx.createOscillator(), g = ctx.createGain();
+                    o.type = 'square'; o.frequency.setValueAtTime(880, now);
+                    g.gain.setValueAtTime(0.12, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                    o.connect(g); g.connect(ctx.destination); o.start(now); o.stop(now + 0.1);
+                } else if (type === 'fuse') {
+                    const len = Math.floor(ctx.sampleRate * 0.35);
+                    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) * 0.5;
+                    const src = ctx.createBufferSource(); src.buffer = buf;
+                    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 3000;
+                    const g = ctx.createGain(); g.gain.value = 0.12;
+                    src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(now);
                 } else if (type === 'combo') {
                     [440, 554, 659, 880].forEach((f, idx) => {
                         const o = ctx.createOscillator();
@@ -414,12 +465,26 @@
         camera.position.set(0, 0, 11);
         camera.lookAt(0, 0, 0);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+        const isLowEnd = /Android|wv|Mobile/i.test(navigator.userAgent || '') && (navigator.hardwareConcurrency || 8) <= 4;
+        const renderer = new THREE.WebGLRenderer({ antialias: !isLowEnd, alpha: true, powerPreference: "high-performance", stencil: false });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        let currentPixelRatio = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.25 : 1.75);
+        renderer.setPixelRatio(currentPixelRatio);
+        renderer.shadowMap.enabled = false; // nothing receives shadows: skip the extra shadow pass entirely
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        scene.background = null; // transparent: juice splats canvas shows behind the fruits
         container.appendChild(renderer.domElement);
+        renderer.domElement.style.position = 'absolute';
+        renderer.domElement.style.inset = '0';
+        renderer.domElement.style.zIndex = '2';
+
+        // Juice splat layer (behind fruits) — premium stains that slowly fade
+        const splatCanvas = document.createElement('canvas');
+        splatCanvas.id = 'splat-canvas';
+        splatCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;';
+        container.insertBefore(splatCanvas, renderer.domElement);
+        const splatCtx = splatCanvas.getContext('2d');
 
         // Studio Lighting
         const ambientLight = new THREE.AmbientLight(0xfff5eb, 0.9);
@@ -427,7 +492,6 @@
 
         const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
         dirLight.position.set(6, 10, 12);
-        dirLight.castShadow = true;
         scene.add(dirLight);
 
         const fillLight = new THREE.DirectionalLight(0xc084fc, 0.7);
@@ -661,301 +725,316 @@
             restartGame();
         }
 
-        // --- Build 3D Realistic Fruit Mesh ---
+        // --- Shared, cached GPU resources (no per-spawn geometry/material allocation => no jank, no leaks) ---
+        const RES = { geo: {}, mat: {} };
+        function cachedGeo(key, make) { return RES.geo[key] || (RES.geo[key] = make()); }
+        function cachedMat(key, make) { return RES.mat[key] || (RES.mat[key] = make()); }
+        const SEG = isLowEnd ? 22 : 30;
+
         function createFruitMesh(fruitDef, isHalf = false, halfSide = 1) {
             const group = new THREE.Group();
-
+            const r = fruitDef.radius;
             if (fruitDef.isBomb) {
-                // Metallic Cast-iron Bomb
-                const geo = new THREE.SphereGeometry(fruitDef.radius, 28, 28);
-                const mat = new THREE.MeshStandardMaterial({
-                    color: 0x18181b,
-                    roughness: 0.35,
-                    metalness: 0.85
-                });
-                const body = new THREE.Mesh(geo, mat);
-                group.add(body);
-
-                // Brass Fuse Collar
-                const collarGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.12, 16);
-                const collarMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.8 });
-                const collar = new THREE.Mesh(collarGeo, collarMat);
-                collar.position.set(0, fruitDef.radius + 0.05, 0);
+                group.add(new THREE.Mesh(
+                    cachedGeo('bomb', () => new THREE.SphereGeometry(r, SEG, SEG)),
+                    cachedMat('bomb', () => new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.3, metalness: 0.85 }))));
+                const collar = new THREE.Mesh(
+                    cachedGeo('collar', () => new THREE.CylinderGeometry(0.14, 0.16, 0.12, 14)),
+                    cachedMat('brass', () => new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.8 })));
+                collar.position.set(0, r + 0.05, 0);
                 group.add(collar);
-
-                // Fuse Rope
-                const ropeGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.28, 12);
-                const ropeMat = new THREE.MeshBasicMaterial({ color: 0x78350f });
-                const rope = new THREE.Mesh(ropeGeo, ropeMat);
-                rope.position.set(0, fruitDef.radius + 0.22, 0);
+                const rope = new THREE.Mesh(
+                    cachedGeo('rope', () => new THREE.CylinderGeometry(0.04, 0.04, 0.28, 8)),
+                    cachedMat('rope', () => new THREE.MeshBasicMaterial({ color: 0x78350f })));
+                rope.position.set(0, r + 0.22, 0);
                 group.add(rope);
-
-                // Glowing Burning Spark
-                const sparkGeo = new THREE.SphereGeometry(0.12, 12, 12);
-                const sparkMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-                const spark = new THREE.Mesh(sparkGeo, sparkMat);
-                spark.position.set(0, fruitDef.radius + 0.38, 0);
+                const spark = new THREE.Mesh(
+                    cachedGeo('spark', () => new THREE.SphereGeometry(0.13, 10, 10)),
+                    cachedMat('spark', () => new THREE.MeshBasicMaterial({ color: 0xfbbf24 })));
+                spark.position.set(0, r + 0.4, 0);
+                spark.userData.isSpark = true;
                 group.add(spark);
-            } else if (!isHalf) {
-                // Whole 3D Fruit
-                const geo = new THREE.SphereGeometry(fruitDef.radius, 32, 32);
-                let mat;
-                if (fruitDef.rindTex) {
-                    mat = new THREE.MeshStandardMaterial({ map: fruitDef.rindTex, roughness: 0.35, metalness: 0.08 });
-                } else {
-                    mat = new THREE.MeshStandardMaterial({ color: fruitDef.color, roughness: 0.28, metalness: 0.15 });
-                }
-                const mesh = new THREE.Mesh(geo, mat);
-                mesh.castShadow = true;
-                group.add(mesh);
-
-                // Add Stem for Apple
+                group.userData.spark = spark;
+                return group;
+            }
+            const skinMat = cachedMat('skin_' + fruitDef.name, () => fruitDef.rindTex
+                ? new THREE.MeshStandardMaterial({ map: fruitDef.rindTex, roughness: 0.35, metalness: 0.05 })
+                : new THREE.MeshStandardMaterial({ color: fruitDef.color, roughness: 0.3, metalness: 0.08 }));
+            if (!isHalf) {
+                group.add(new THREE.Mesh(cachedGeo('whole_' + fruitDef.name, () => new THREE.SphereGeometry(r, SEG, SEG)), skinMat));
                 if (fruitDef.name === 'APPLE') {
-                    const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 0.28, 8);
-                    const stemMat = new THREE.MeshStandardMaterial({ color: 0x451a03 });
-                    const stem = new THREE.Mesh(stemGeo, stemMat);
-                    stem.position.set(0, fruitDef.radius + 0.1, 0);
+                    const stem = new THREE.Mesh(
+                        cachedGeo('stem', () => new THREE.CylinderGeometry(0.03, 0.04, 0.28, 6)),
+                        cachedMat('stem', () => new THREE.MeshStandardMaterial({ color: 0x451a03 })));
+                    stem.position.set(0, r + 0.1, 0);
                     group.add(stem);
                 }
             } else {
-                // Sliced Hemisphere with Flat Realistic Cross-Section
-                const geo = new THREE.SphereGeometry(fruitDef.radius, 32, 32, 0, Math.PI);
-                let outerMat;
-                if (fruitDef.rindTex) {
-                    outerMat = new THREE.MeshStandardMaterial({ map: fruitDef.rindTex, roughness: 0.35, metalness: 0.08 });
-                } else {
-                    outerMat = new THREE.MeshStandardMaterial({ color: fruitDef.color, roughness: 0.28, metalness: 0.15 });
-                }
-                const outerMesh = new THREE.Mesh(geo, outerMat);
-                group.add(outerMesh);
-
-                // Flat Slice Disc showing Seeds and Pulp Texture!
-                const discGeo = new THREE.CircleGeometry(fruitDef.radius, 32);
-                const discMat = new THREE.MeshStandardMaterial({
-                    map: fruitDef.fleshTex,
-                    roughness: 0.45,
-                    metalness: 0.05,
-                    side: THREE.DoubleSide
-                });
-                const discMesh = new THREE.Mesh(discGeo, discMat);
-                discMesh.rotation.y = Math.PI / 2;
-                group.add(discMesh);
+                group.add(new THREE.Mesh(
+                    cachedGeo('half_' + fruitDef.name, () => new THREE.SphereGeometry(r, SEG, SEG, 0, Math.PI)), skinMat));
+                const disc = new THREE.Mesh(
+                    cachedGeo('disc_' + fruitDef.name, () => new THREE.CircleGeometry(r * 0.985, SEG)),
+                    cachedMat('flesh_' + fruitDef.name, () => new THREE.MeshStandardMaterial({ map: fruitDef.fleshTex, roughness: 0.45, metalness: 0.0, side: THREE.DoubleSide })));
+                disc.rotation.y = Math.PI / 2;
+                group.add(disc);
             }
-
             return group;
         }
 
-        // --- Spawn Fruit With Gentle, Realistic Floating Physics Arc ---
-        function spawnFruit() {
-            if (!gameActive) return;
+        // Warm up every geometry/material/shader once so the first slice never stutters
+        (function warmUp() {
+            const tmp = new THREE.Group();
+            FRUIT_TYPES.forEach(d => { tmp.add(createFruitMesh(d)); if (!d.isBomb) tmp.add(createFruitMesh(d, true, 1)); });
+            scene.add(tmp);
+            try { renderer.compile(scene, camera); } catch (_) {}
+            scene.remove(tmp);
+        })();
 
-            const isBombChance = (gameMode !== 'practice') && (Math.random() < 0.20);
-            let fruitDef = isBombChance ? FRUIT_TYPES[FRUIT_TYPES.length - 1] : FRUIT_TYPES[Math.floor(Math.random() * (FRUIT_TYPES.length - 1))];
+        // --- Game state ---
+        let difficulty = 0;               // ramps up with score
+        let gameState = 'ready';          // 'ready' | 'countdown' | 'playing' | 'over'
+        let paused = false;
 
-            // High, expressive launch trajectory clear of bottom HUD bar
-            const startX = (Math.random() - 0.5) * 4.8;
-            const startY = -5.8;
-            const targetX = (Math.random() - 0.5) * 2.4;
-
-            // Tuned so apex reaches y ≈ -0.6 to +1.8 cleanly in center view
-            const vx = (targetX - startX) * 0.008 + (Math.random() - 0.5) * 0.008;
-            const vy = 0.245 + Math.random() * 0.045;
-            const rotSpeed = {
-                x: (Math.random() - 0.5) * 0.015,
-                y: (Math.random() - 0.5) * 0.015,
-                z: (Math.random() - 0.5) * 0.020
-            };
-
-            const mesh = createFruitMesh(fruitDef);
-            mesh.position.set(startX, startY, 0);
-            scene.add(mesh);
-
-            activeFruits.push({
-                def: fruitDef,
-                mesh: mesh,
-                x: startX,
-                y: startY,
-                vx: vx,
-                vy: vy,
-                rot: rotSpeed,
-                isSliced: false,
-                isHalf: false
-            });
+        function visibleHalfWidth() {
+            const h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
+            return h * camera.aspect;
         }
 
-        // --- Blade Trail on Canvas ---
+        function spawnFruit() {
+            if (!gameActive || gameState !== 'playing') return;
+            const bombChance = gameMode === 'practice' ? 0 : Math.min(0.26, 0.12 + difficulty * 0.012);
+            const fruitDef = Math.random() < bombChance ? FRUIT_TYPES[FRUIT_TYPES.length - 1] : FRUIT_TYPES[Math.floor(Math.random() * (FRUIT_TYPES.length - 1))];
+            const hw = Math.min(visibleHalfWidth() * 0.62, 6.5);
+            const startX = (Math.random() * 2 - 1) * hw;
+            const startY = -6.2;
+            const targetX = (Math.random() * 2 - 1) * hw * 0.45;
+            // velocities in world units per second
+            const vy = 9.4 + Math.random() * 1.9;
+            const flight = (2 * vy) / GRAVITY;
+            const vx = (targetX - startX) / (flight * 0.75);
+            const mesh = createFruitMesh(fruitDef);
+            mesh.position.set(startX, startY, 0);
+            mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+            scene.add(mesh);
+            activeFruits.push({
+                def: fruitDef, mesh, x: startX, y: startY, vx, vy,
+                rot: { x: (Math.random() - 0.5) * 2.2, y: (Math.random() - 0.5) * 2.2, z: (Math.random() - 0.5) * 3.0 },
+                isSliced: false, isHalf: false
+            });
+            if (fruitDef.isBomb) playSound('fuse');
+        }
+
+        // --- Blade input (pointer) ---
         const trailCanvas = document.getElementById('trail-canvas');
         const trailCtx = trailCanvas.getContext('2d');
         let trailPoints = [];
         let isSwiping = false;
+        let swipeSliceCount = 0;
+        let swipeSliceTimer = null;
+        let swipeMidpoint = null;
 
-        function resizeTrailCanvas() {
-            trailCanvas.width = window.innerWidth;
-            trailCanvas.height = window.innerHeight;
+        function resizeCanvases() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            for (const c of [trailCanvas, splatCanvas]) {
+                c.width = Math.round(window.innerWidth * dpr);
+                c.height = Math.round(window.innerHeight * dpr);
+                c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
         }
         window.addEventListener('resize', () => {
-            resizeTrailCanvas();
+            resizeCanvases();
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
-        resizeTrailCanvas();
+        resizeCanvases();
+
+        const isUiTarget = (el) => !!(el && el.closest && el.closest('button, .chip, .modal, .btn-exit, #bottom-bar, #start-overlay input'));
 
         window.addEventListener('pointerdown', (e) => {
+            if (isUiTarget(e.target)) return;
+            if (gameState === 'ready') { startCountdown(); return; }
+            if (gameState !== 'playing' || paused) return;
             isSwiping = true;
-            trailPoints = [{ x: e.clientX, y: e.clientY, time: Date.now() }];
-            playSound('swish');
+            swipeSliceCount = 0;
+            trailPoints = [{ x: e.clientX, y: e.clientY, time: performance.now() }];
         });
 
         window.addEventListener('pointermove', (e) => {
             if (!isSwiping) return;
-            const pt = { x: e.clientX, y: e.clientY, time: Date.now() };
-            trailPoints.push(pt);
-            checkBladeSlice(trailPoints[trailPoints.length - 2], pt);
-        });
+            const evs = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+            const list = (evs && evs.length) ? evs : [e];
+            for (const ev of list) {
+                const pt = { x: ev.clientX, y: ev.clientY, time: performance.now() };
+                const prev = trailPoints[trailPoints.length - 1];
+                trailPoints.push(pt);
+                if (prev) {
+                    const speed = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+                    if (speed > 2) checkBladeSlice(prev, pt);
+                    if (speed > 28 && performance.now() - (window.__lastSwish || 0) > 140) {
+                        window.__lastSwish = performance.now();
+                        playSound('swish');
+                    }
+                }
+            }
+        }, { passive: true });
 
-        window.addEventListener('pointerup', () => {
-            isSwiping = false;
-        });
+        const endSwipe = () => { isSwiping = false; };
+        window.addEventListener('pointerup', endSwipe);
+        window.addEventListener('pointercancel', endSwipe);
 
+        const _ndc = new THREE.Vector3();
         function screenToWorld(sx, sy) {
-            const vec = new THREE.Vector3(
-                (sx / window.innerWidth) * 2 - 1,
-                -(sy / window.innerHeight) * 2 + 1,
-                0.5
-            );
-            vec.unproject(camera);
-            const dir = vec.sub(camera.position).normalize();
-            const distance = -camera.position.z / dir.z;
-            return camera.position.clone().add(dir.multiplyScalar(distance));
+            _ndc.set((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1, 0.5).unproject(camera);
+            _ndc.sub(camera.position).normalize();
+            const distance = -camera.position.z / _ndc.z;
+            return { x: camera.position.x + _ndc.x * distance, y: camera.position.y + _ndc.y * distance };
+        }
+        function worldToScreen(x, y) {
+            _ndc.set(x, y, 0).project(camera);
+            return { x: (_ndc.x + 1) * 0.5 * window.innerWidth, y: (1 - _ndc.y) * 0.5 * window.innerHeight };
         }
 
-        // --- Blade Slice & Realistic Fruit Halving ---
-        function checkBladeSlice(p1, p2) {
-            if (!p1 || !p2) return;
+        // --- Juice particles (pooled meshes, shared geometry & per-colour materials) ---
+        const juicePool = [];
+        const dropGeom = new THREE.SphereGeometry(0.1, 6, 6);
+        function getDrop(color) {
+            const mat = cachedMat('juice_' + color, () => new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
+            let m = juicePool.pop();
+            if (!m) m = new THREE.Mesh(dropGeom, mat);
+            m.material = mat;
+            m.scale.setScalar(1);
+            scene.add(m);
+            return m;
+        }
 
+        function addSplat(x, y, color, size) {
+            const p = worldToScreen(x, y);
+            splatCtx.save();
+            splatCtx.globalAlpha = 0.42;
+            splatCtx.fillStyle = color;
+            const blobs = 9;
+            for (let i = 0; i < blobs; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const d = Math.random() * size * 0.9;
+                const r = size * (0.18 + Math.random() * 0.35);
+                splatCtx.beginPath();
+                splatCtx.arc(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, r, 0, Math.PI * 2);
+                splatCtx.fill();
+            }
+            splatCtx.globalAlpha = 0.8;
+            splatCtx.beginPath();
+            splatCtx.arc(p.x, p.y, size * 0.45, 0, Math.PI * 2);
+            splatCtx.fill();
+            splatCtx.restore();
+        }
+
+        function floatText(x, y, text, color) {
+            const p = worldToScreen(x, y);
+            const el = document.createElement('div');
+            el.className = 'float-score';
+            el.textContent = text;
+            el.style.left = p.x + 'px';
+            el.style.top = p.y + 'px';
+            if (color) el.style.color = color;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 800);
+        }
+
+        // --- Blade Slice & fruit halving ---
+        function checkBladeSlice(p1, p2) {
+            if (gameState !== 'playing') return;
             const w1 = screenToWorld(p1.x, p1.y);
             const w2 = screenToWorld(p2.x, p2.y);
-
-            let slicedInThisSwipe = 0;
-
-            activeFruits.forEach(fruit => {
-                if (fruit.isSliced) return;
-
-                const fx = fruit.x;
-                const fy = fruit.y;
-                const r = fruit.def.radius * 1.15;
-
-                // Line segment distance to fruit center
-                const dx = w2.x - w1.x;
-                const dy = w2.y - w1.y;
-                const lenSq = dx * dx + dy * dy;
+            const dx = w2.x - w1.x, dy = w2.y - w1.y;
+            const lenSq = dx * dx + dy * dy;
+            const newHalves = [];
+            for (const fruit of activeFruits) {
+                if (fruit.isSliced) continue;
+                const fx = fruit.x, fy = fruit.y;
+                const r = fruit.def.radius * 1.12;
                 let t = 0;
-                if (lenSq > 0) {
-                    t = Math.max(0, Math.min(1, ((fx - w1.x) * dx + (fy - w1.y) * dy) / lenSq));
-                }
-                const closestX = w1.x + t * dx;
-                const closestY = w1.y + t * dy;
-                const dist = Math.hypot(fx - closestX, fy - closestY);
+                if (lenSq > 0) t = Math.max(0, Math.min(1, ((fx - w1.x) * dx + (fy - w1.y) * dy) / lenSq));
+                const dist = Math.hypot(fx - (w1.x + t * dx), fy - (w1.y + t * dy));
+                if (dist >= r) continue;
 
-                if (dist < r) {
-                    // Sliced!
-                    fruit.isSliced = true;
-                    slicedInThisSwipe++;
-
-                    if (fruit.def.isBomb) {
-                        playSound('boom');
-                        scene.remove(fruit.mesh);
-                        gameOver("💥 Detonated a Bomb!");
-                        return;
-                    }
-
-                    playSound('splat');
-                    score += fruit.def.points;
-                    document.getElementById('score-text').innerText = score;
-
-                    // Spawn 3D Juice Splash Droplets
-                    const dropColor = new THREE.Color(fruit.def.splatColor || '#fde047');
-                    const dropGeom = new THREE.SphereGeometry(0.11, 8, 8);
-                    for (let j = 0; j < 10; j++) {
-                        const dropMat = new THREE.MeshBasicMaterial({ color: dropColor, transparent: true, opacity: 0.95 });
-                        const dropMesh = new THREE.Mesh(dropGeom, dropMat);
-                        dropMesh.position.set(fx, fy, 0.2);
-                        scene.add(dropMesh);
-                        const ang = Math.random() * Math.PI * 2;
-                        const spd = 0.05 + Math.random() * 0.09;
-                        juiceParticles.push({
-                            mesh: dropMesh,
-                            vx: Math.cos(ang) * spd,
-                            vy: Math.sin(ang) * spd + 0.04,
-                            vz: (Math.random() - 0.5) * 0.06,
-                            life: 1.0,
-                            geom: dropGeom
-                        });
-                    }
-
-                    // Remove whole fruit
+                fruit.isSliced = true;
+                if (fruit.def.isBomb) {
+                    playSound('boom');
                     scene.remove(fruit.mesh);
+                    shake = 0.6;
+                    flashScreen('#ffffff');
+                    addSplat(fx, fy, '#111827', 120);
+                    if (gameMode === 'practice') { floatText(fx, fy, '💥', '#f87171'); continue; }
+                    gameOver("💥 Detonated a Bomb!");
+                    return;
+                }
 
-                    // Create two realistic tumbling halves!
-                    const half1 = createFruitMesh(fruit.def, true, 1);
-                    half1.position.set(fx - 0.15, fy, 0);
-                    half1.rotation.z = Math.atan2(dy, dx);
-                    scene.add(half1);
+                playSound('splat');
+                const pts = fruit.def.points;
+                score += pts;
+                document.getElementById('score-text').innerText = score;
+                floatText(fx, fy, '+' + pts);
+                addSplat(fx, fy, fruit.def.splatColor || '#fde047', 34 + fruit.def.radius * 26);
+                difficulty = Math.min(20, Math.floor(score / 60));
 
-                    const half2 = createFruitMesh(fruit.def, true, -1);
-                    half2.position.set(fx + 0.15, fy, 0);
-                    half2.rotation.z = Math.atan2(dy, dx) + Math.PI;
-                    scene.add(half2);
+                const dropCount = isLowEnd ? 8 : 14;
+                for (let j = 0; j < dropCount; j++) {
+                    const m = getDrop(fruit.def.splatColor || '#fde047');
+                    m.position.set(fx, fy, 0.3);
+                    const ang = Math.random() * Math.PI * 2;
+                    const spd = 2.5 + Math.random() * 5.5;
+                    juiceParticles.push({ mesh: m, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd + 2.0, vz: (Math.random() - 0.5) * 3, life: 0.7 + Math.random() * 0.3 });
+                }
 
-                    activeFruits.push({
-                        def: fruit.def,
-                        mesh: half1,
-                        x: fx - 0.15,
-                        y: fy,
-                        vx: fruit.vx - 0.045,
-                        vy: fruit.vy + 0.02,
-                        rot: { x: 0.04, y: 0.05, z: 0.03 },
-                        isSliced: true,
-                        isHalf: true
-                    });
-
-                    activeFruits.push({
-                        def: fruit.def,
-                        mesh: half2,
-                        x: fx + 0.15,
-                        y: fy,
-                        vx: fruit.vx + 0.045,
-                        vy: fruit.vy + 0.02,
-                        rot: { x: -0.04, y: -0.05, z: -0.03 },
-                        isSliced: true,
-                        isHalf: true
+                scene.remove(fruit.mesh);
+                const ang = Math.atan2(dy, dx);
+                const nx = -Math.sin(ang), ny = Math.cos(ang); // blade normal: halves fly apart across the cut
+                for (const side of [1, -1]) {
+                    const half = createFruitMesh(fruit.def, true, side);
+                    half.position.set(fx + nx * 0.12 * side, fy + ny * 0.12 * side, 0);
+                    half.rotation.set(0, side > 0 ? 0 : Math.PI, ang + Math.PI / 2);
+                    scene.add(half);
+                    newHalves.push({
+                        def: fruit.def, mesh: half, x: half.position.x, y: half.position.y,
+                        vx: fruit.vx * 0.6 + nx * 2.4 * side, vy: Math.max(fruit.vy * 0.4, 1.5) + ny * 2.0 * side,
+                        rot: { x: 1.8 * side, y: 0.6 * side, z: 2.4 * side }, isSliced: true, isHalf: true
                     });
                 }
-            });
 
-            // Combo Detection
-            if (slicedInThisSwipe >= 3) {
-                const now = Date.now();
-                comboCount++;
-                playSound('combo');
-                const bonus = slicedInThisSwipe * 10;
-                score += bonus;
-                document.getElementById('score-text').innerText = score;
-
-                const banner = document.getElementById('combo-banner');
-                banner.innerText = `COMBO x${slicedInThisSwipe}! +${bonus} PTS`;
-                banner.classList.add('show');
-                setTimeout(() => banner.classList.remove('show'), 900);
+                // combo across a whole swipe (within 220 ms between slices)
+                swipeSliceCount++;
+                swipeMidpoint = { x: fx, y: fy };
+                clearTimeout(swipeSliceTimer);
+                swipeSliceTimer = setTimeout(resolveCombo, 220);
             }
+            for (const h of newHalves) activeFruits.push(h);
         }
 
-        function loseLife() {
+        function resolveCombo() {
+            const n = swipeSliceCount;
+            swipeSliceCount = 0;
+            if (n < 3 || gameState !== 'playing') return;
+            comboCount++;
+            playSound('combo');
+            const bonus = n * 10;
+            score += bonus;
+            document.getElementById('score-text').innerText = score;
+            const banner = document.getElementById('combo-banner');
+            banner.innerText = `COMBO x${n}! +${bonus} PTS`;
+            banner.classList.add('show');
+            setTimeout(() => banner.classList.remove('show'), 900);
+            if (swipeMidpoint) floatText(swipeMidpoint.x, swipeMidpoint.y + 0.6, `x${n} COMBO`, '#f472b6');
+        }
+
+        function loseLife(x) {
             lives--;
             updateLivesDisplay();
-            if (lives <= 0) {
-                gameOver("Out of Lives!");
-            }
+            const hearts = document.querySelectorAll('#lives-container .heart');
+            if (hearts[lives]) { hearts[lives].classList.add('pop'); }
+            if (typeof x === 'number') floatText(x, -4.6, '✖', '#ef4444');
+            if (navigator.vibrate) { try { navigator.vibrate(60); } catch (_) {} }
+            if (lives <= 0) gameOver("Out of Lives!");
         }
 
         function updateLivesDisplay() {
@@ -972,45 +1051,90 @@
         function gameOver(reason = "Game Over!") {
             if (!gameActive) return;
             gameActive = false;
+            gameState = 'over';
+            isSwiping = false;
             const isBotDuel = (gameMode === 'bot');
             const outcome = isBotDuel
                 ? (score > botScore ? "WIN" : (score === botScore ? "DRAW" : "LOSS"))
                 : (score >= 50 ? "WIN" : "LOSS");
+            const best = Math.max(score, parseInt(localStorage.getItem('fs_best_' + gameMode) || '0', 10) || 0);
+            try { localStorage.setItem('fs_best_' + gameMode, String(best)); } catch (_) {}
 
             document.getElementById('modal-title').innerText = isBotDuel
                 ? (outcome === "WIN" ? "🏆 Victory vs Bot!" : (outcome === "DRAW" ? "🤝 Draw vs Bot!" : "🤖 Bot Rival Wins!"))
                 : reason;
             document.getElementById('modal-score').innerText = isBotDuel
                 ? `You: ${score} pts • Bot Rival: ${botScore} pts`
-                : `Final Score: ${score}`;
-            document.getElementById('modal-coins').innerText =
-                `🪙 Arena Match Complete • Reward synced to FinPlay Wallet!`;
-            document.getElementById('game-over-modal').style.display = 'flex';
+                : `Final Score: ${score}  •  Best: ${best}`;
+            document.getElementById('modal-coins').innerText = `🪙 Arena Match Complete • Reward synced to FinPlay Wallet!`;
+            setTimeout(() => { document.getElementById('game-over-modal').style.display = 'flex'; }, 650);
 
             if (window.AndroidBridge && window.AndroidBridge.onMatchEnd) {
-                window.AndroidBridge.onMatchEnd(outcome, score, isBotDuel, botAccuracyPct);
+                try { window.AndroidBridge.onMatchEnd(outcome, score, isBotDuel, botAccuracyPct); } catch (_) {}
             }
+        }
+
+        function clearBoard() {
+            activeFruits.forEach(f => scene.remove(f.mesh));
+            activeFruits = [];
+            juiceParticles.forEach(p => { scene.remove(p.mesh); juicePool.push(p.mesh); });
+            juiceParticles = [];
+            splatCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
         }
 
         function restartGame() {
             score = 0;
             botScore = 0;
             lives = 3;
-            gameActive = true;
             comboCount = 0;
+            difficulty = 0;
+            gameActive = true;
             document.getElementById('score-text').innerText = '0';
             document.getElementById('bot-score-text').innerText = '0';
             updateLivesDisplay();
             syncModeUi(gameMode);
             document.getElementById('game-over-modal').style.display = 'none';
+            clearBoard();
+            showReady();
+        }
 
-            activeFruits.forEach(f => scene.remove(f.mesh));
-            activeFruits = [];
-            juiceParticles.forEach(p => {
-                scene.remove(p.mesh);
-                if (p.mesh.material) p.mesh.material.dispose();
-            });
-            juiceParticles = [];
+        function showReady() {
+            gameState = 'ready';
+            const ov = document.getElementById('start-overlay');
+            const best = parseInt(localStorage.getItem('fs_best_' + gameMode) || '0', 10) || 0;
+            document.getElementById('start-best').innerText = best > 0 ? `Best: ${best}` : 'Swipe across fruits • avoid 💣 bombs';
+            document.getElementById('start-count').innerText = '';
+            document.getElementById('start-cta').style.display = 'block';
+            ov.classList.add('show');
+        }
+
+        function startCountdown() {
+            if (gameState !== 'ready') return;
+            gameState = 'countdown';
+            getAudioContext();
+            const cta = document.getElementById('start-cta');
+            const cnt = document.getElementById('start-count');
+            cta.style.display = 'none';
+            let n = 3;
+            const tick = () => {
+                if (gameState !== 'countdown') return;
+                if (n > 0) {
+                    cnt.innerText = n;
+                    cnt.classList.remove('pulse'); void cnt.offsetWidth; cnt.classList.add('pulse');
+                    playSound('tick');
+                    n--;
+                    setTimeout(tick, 600);
+                } else {
+                    cnt.innerText = 'GO!';
+                    cnt.classList.remove('pulse'); void cnt.offsetWidth; cnt.classList.add('pulse');
+                    setTimeout(() => {
+                        document.getElementById('start-overlay').classList.remove('show');
+                        gameState = 'playing';
+                        lastSpawn = performance.now() - 900;
+                    }, 380);
+                }
+            };
+            tick();
         }
 
         function openFriendModal() {
@@ -1023,13 +1147,21 @@
             document.getElementById('friend-modal').style.display = 'none';
         }
 
+        function toast(msg) {
+            const t = document.getElementById('fs-toast');
+            t.innerText = msg;
+            t.classList.add('show');
+            clearTimeout(t._h);
+            t._h = setTimeout(() => t.classList.remove('show'), 1800);
+        }
+
         function copyRoomCode() {
             const code = document.getElementById('display-room-code').innerText;
-            navigator.clipboard.writeText(code).then(() => {
-                alert(`Room Code copied: ${code}`);
-            }).catch(() => {
-                prompt("Copy Room Code:", code);
-            });
+            const done = () => toast(`📋 Room code copied: ${code}`);
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done).catch(() => toast(`Room code: ${code}`));
+                else toast(`Room code: ${code}`);
+            } catch (_) { toast(`Room code: ${code}`); }
         }
 
         function shareWhatsApp() {
@@ -1041,11 +1173,11 @@
         function joinRoom() {
             const code = document.getElementById('join-room-input').value.trim();
             if (code.length >= 4) {
-                alert(`🚀 Duel Room Connected: ${code}! Match starting...`);
+                toast(`🚀 Duel Room Connected: ${code}!`);
                 closeFriendModal();
                 restartGame();
             } else {
-                alert('Please enter a valid Room Code (e.g. FS-1234)');
+                toast('Enter a valid Room Code (e.g. FS-1234)');
             }
         }
 
@@ -1057,118 +1189,149 @@
             }
         }
 
-        // Draw Glowing Blade Trail
-        function drawTrail() {
-            trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
-            const now = Date.now();
-            trailPoints = trailPoints.filter(p => now - p.time < 180);
-
-            if (trailPoints.length < 2) return;
-
-            trailCtx.beginPath();
-            trailCtx.moveTo(trailPoints[0].x, trailPoints[0].y);
-            for (let i = 1; i < trailPoints.length; i++) {
-                trailCtx.lineTo(trailPoints[i].x, trailPoints[i].y);
-            }
-            trailCtx.strokeStyle = '#38bdf8';
-            trailCtx.lineWidth = 10;
+        // Glowing blade trail (tapered, no expensive canvas shadowBlur)
+        function drawTrail(now) {
+            trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            while (trailPoints.length && now - trailPoints[0].time > 150) trailPoints.shift();
+            const n = trailPoints.length;
+            if (n < 2) return;
             trailCtx.lineCap = 'round';
             trailCtx.lineJoin = 'round';
-            trailCtx.shadowBlur = 18;
-            trailCtx.shadowColor = '#0284c7';
-            trailCtx.stroke();
-
-            // Inner bright core
-            trailCtx.beginPath();
-            trailCtx.moveTo(trailPoints[0].x, trailPoints[0].y);
-            for (let i = 1; i < trailPoints.length; i++) {
-                trailCtx.lineTo(trailPoints[i].x, trailPoints[i].y);
+            for (let pass = 0; pass < 2; pass++) {
+                for (let i = 1; i < n; i++) {
+                    const a = trailPoints[i - 1], b = trailPoints[i];
+                    const k = i / (n - 1);
+                    trailCtx.beginPath();
+                    trailCtx.moveTo(a.x, a.y);
+                    trailCtx.lineTo(b.x, b.y);
+                    if (pass === 0) {
+                        trailCtx.strokeStyle = `rgba(56,189,248,${0.18 + 0.32 * k})`;
+                        trailCtx.lineWidth = 4 + 16 * k;
+                    } else {
+                        trailCtx.strokeStyle = `rgba(255,255,255,${0.5 + 0.5 * k})`;
+                        trailCtx.lineWidth = 1.5 + 4.5 * k;
+                    }
+                    trailCtx.stroke();
+                }
             }
-            trailCtx.strokeStyle = '#ffffff';
-            trailCtx.lineWidth = 4;
-            trailCtx.stroke();
         }
 
-        // --- Balanced, Smooth Floaty Physics with Delta Time Normalization ---
+        // --- Physics in real seconds (frame-rate independent) ---
         let lastTimestamp = 0;
         let lastSpawn = 0;
-        const TARGET_FRAME_MS = 1000 / 60; // 16.67ms base
-        const GRAVITY_PER_SEC = 0.31; // Responsive ballistic arc cleanly clearing bottom HUD
+        const GRAVITY = 9.0;          // world units / s^2
+        let shake = 0;
+        let splatFadeAcc = 0;
+        let frameEma = 1 / 60, prAcc = 0;
+
+        function flashScreen(color) {
+            const f = document.getElementById('fs-flash');
+            f.style.background = color;
+            f.classList.add('show');
+            setTimeout(() => f.classList.remove('show'), 90);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            paused = document.hidden;
+            lastTimestamp = 0;
+        });
 
         function animate(timestamp) {
             requestAnimationFrame(animate);
-
+            if (paused) return;
             if (!lastTimestamp) lastTimestamp = timestamp;
-            const deltaMs = Math.min(timestamp - lastTimestamp, 50); // cap max delta to prevent teleporting
+            const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
             lastTimestamp = timestamp;
-            const timeScale = deltaMs / TARGET_FRAME_MS; // 1.0 at 60fps, 0.5 at 120fps
 
-            // Spawning fruits in balanced, paced intervals (1.6 - 2.2s)
-            if (gameActive && timestamp - lastSpawn > 1800) {
-                lastSpawn = timestamp;
-                const count = Math.random() < 0.35 ? 2 : 1; // 1 to 2 fruits per wave
-                for (let i = 0; i < count; i++) {
-                    setTimeout(spawnFruit, i * 360);
-                }
-                if (gameMode === 'bot') {
-                    const hitChance = botAccuracyPct / 100.0;
-                    if (Math.random() < hitChance) {
+            // adaptive resolution keeps 60fps on weak phones
+            frameEma = frameEma * 0.93 + dt * 0.07;
+            prAcc += dt;
+            if (prAcc > 2) {
+                prAcc = 0;
+                const maxPr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.25 : 1.75);
+                let pr = currentPixelRatio;
+                if (frameEma > 1 / 48 && pr > 0.75) pr -= 0.15;
+                else if (frameEma < 1 / 58 && pr < maxPr) pr = Math.min(maxPr, pr + 0.1);
+                if (pr !== currentPixelRatio) { currentPixelRatio = pr; renderer.setPixelRatio(pr); }
+            }
+
+            if (gameActive && gameState === 'playing') {
+                const interval = Math.max(820, 1700 - difficulty * 55);
+                if (timestamp - lastSpawn > interval) {
+                    lastSpawn = timestamp;
+                    const r = Math.random();
+                    const count = r < 0.12 + difficulty * 0.02 ? 3 : (r < 0.45 ? 2 : 1);
+                    for (let i = 0; i < count; i++) setTimeout(spawnFruit, i * 260);
+                    if (gameMode === 'bot' && Math.random() < botAccuracyPct / 100.0) {
                         botScore += (count * 10);
                         document.getElementById('bot-score-text').innerText = botScore;
                     }
                 }
             }
 
-            // Update fruit physics normalized by timeScale
-            activeFruits.forEach(fruit => {
-                fruit.vy -= (GRAVITY_PER_SEC / 60) * timeScale;
-                fruit.x += fruit.vx * timeScale;
-                fruit.y += fruit.vy * timeScale;
-
+            for (const fruit of activeFruits) {
+                fruit.vy -= GRAVITY * dt;
+                fruit.x += fruit.vx * dt;
+                fruit.y += fruit.vy * dt;
                 fruit.mesh.position.set(fruit.x, fruit.y, 0);
-                fruit.mesh.rotation.x += fruit.rot.x * timeScale;
-                fruit.mesh.rotation.y += fruit.rot.y * timeScale;
-                fruit.mesh.rotation.z += fruit.rot.z * timeScale;
-
-                // Check dropped fruit penalty
+                fruit.mesh.rotation.x += fruit.rot.x * dt;
+                fruit.mesh.rotation.y += fruit.rot.y * dt;
+                fruit.mesh.rotation.z += fruit.rot.z * dt;
+                if (fruit.def.isBomb && fruit.mesh.userData.spark) {
+                    const s = 0.8 + Math.sin(timestamp * 0.03) * 0.35;
+                    fruit.mesh.userData.spark.scale.setScalar(s);
+                }
                 if (!fruit.isSliced && !fruit.def.isBomb && fruit.y < -6.6 && fruit.vy < 0) {
                     fruit.isSliced = true;
-                    if (gameMode === 'classic' || gameMode === 'tournament' || gameMode === 'bot') {
-                        loseLife();
-                    }
+                    if (gameState === 'playing' && (gameMode === 'classic' || gameMode === 'tournament' || gameMode === 'bot')) loseLife(fruit.x);
                 }
-            });
-
-            // Clean up fallen fruits
+            }
             activeFruits = activeFruits.filter(fruit => {
-                if (fruit.y < -8.0) {
-                    scene.remove(fruit.mesh);
-                    return false;
-                }
+                if (fruit.y < -8.5) { scene.remove(fruit.mesh); return false; }
                 return true;
             });
 
-            // Update 3D juice splash particles
             for (let j = juiceParticles.length - 1; j >= 0; j--) {
                 const p = juiceParticles[j];
-                p.vy -= 0.005 * timeScale;
-                p.mesh.position.x += p.vx * timeScale;
-                p.mesh.position.y += p.vy * timeScale;
-                p.mesh.position.z += p.vz * timeScale;
-                p.life -= 0.032 * timeScale;
-                if (p.mesh.material) p.mesh.material.opacity = Math.max(0, p.life);
+                p.vy -= GRAVITY * 1.2 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.life -= dt * 1.4;
+                p.mesh.scale.setScalar(Math.max(0.01, p.life));
                 if (p.life <= 0) {
                     scene.remove(p.mesh);
-                    if (p.mesh.material) p.mesh.material.dispose();
+                    juicePool.push(p.mesh);
                     juiceParticles.splice(j, 1);
                 }
             }
 
-            drawTrail();
+            // splats slowly dry out
+            splatFadeAcc += dt;
+            if (splatFadeAcc > 0.25) {
+                splatFadeAcc = 0;
+                splatCtx.save();
+                splatCtx.globalCompositeOperation = 'destination-out';
+                splatCtx.fillStyle = 'rgba(0,0,0,0.04)';
+                splatCtx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+                splatCtx.restore();
+            }
+
+            if (shake > 0) {
+                shake = Math.max(0, shake - dt * 1.6);
+                camera.position.x = (Math.random() - 0.5) * shake;
+                camera.position.y = (Math.random() - 0.5) * shake;
+            } else if (camera.position.x !== 0 || camera.position.y !== 0) {
+                camera.position.x = 0; camera.position.y = 0;
+            }
+
+            drawTrail(performance.now());
             renderer.render(scene, camera);
         }
 
-        restartGame();
+        updateLivesDisplay();
+        syncModeUi(gameMode);
+        showReady();
         requestAnimationFrame(animate);
     </script>
 </body>

@@ -6,6 +6,8 @@
 window.StrikeCharacterRenderer = (function () {
   'use strict';
 
+  const PLAYER_FEET_Y = 26;
+
   function lookupOption(group, id) {
     const opts = window.StrikeArsenal.CUSTOMIZATION_OPTIONS[group] || [];
     return opts.find(function (o) { return o.id === id; }) || opts[0] || {};
@@ -38,53 +40,111 @@ window.StrikeCharacterRenderer = (function () {
     const aimAngle = typeof player.aimAngle === 'number' ? player.aimAngle : 0;
     const facingLeft = Math.cos(aimAngle) < 0;
 
-    // Death animation rotation
-    if (anim === 'DEATH' || player.hp <= 0) {
-      ctx.rotate(facingLeft ? -Math.PI / 2.2 : Math.PI / 2.2);
-      ctx.globalAlpha = 0.65;
+    // ── Per-soldier animation controller: smooth state blending, speed-synced gait (no foot sliding),
+    //    landing squash, jetpack lean, turn squash, hit flinch, fall-over death & respawn pop ──
+    const av = player._av || (player._av = {
+      t: timeSec, phase: 0, walkW: 0, amp: 0, pose: 0, bob: 0, lean: 0, crouch: 0, squash: 0,
+      wasGround: true, airVy: 0, faceS: facingLeft ? -1 : 1, deadT: 0, wasDead: false, spawnPop: 0, flinch: 0, hitPrev: false
+    });
+    const dtA = isPreview ? 1 / 60 : Math.min(0.1, Math.max(0, timeSec - av.t));
+    av.t = timeSec;
+    const ease = function (rate) { return 1 - Math.exp(-rate * dtA); };
+    const vx = player.vx || 0;
+    const speed = Math.abs(vx);
+    const grounded = isPreview ? true : !!player.onGround;
+    const dead = anim === 'DEATH' || player.hp <= 0;
+    const isJet = anim === 'JETPACK_ACTIVATE' || anim === 'JETPACK_HOVER' || anim === 'JETPACK_FLY_UP' || anim === 'JETPACK_FLY_DOWN' || !!player.jetpacking;
+
+    // gait phase advances with distance travelled (stride ~ 30px per half cycle)
+    const moving = grounded && speed > 14 && !dead;
+    if (moving) av.phase += (speed * dtA / 30) * Math.PI;
+    av.walkW += ((moving ? 1 : 0) - av.walkW) * ease(12);
+    av.amp += ((moving ? Math.min(0.85, 0.22 + speed / 250) : 0) - av.amp) * ease(10);
+
+    let poseT = 0, bobT = 0, leanT = 0, crouchT = 0;
+    if (dead) {
+      poseT = 0.2;
+    } else if (isJet) {
+      poseT = 0.28 + Math.sin(timeSec * 9) * 0.05;
+      bobT = Math.sin(timeSec * 12) * 1.6;
+      leanT = Math.max(-0.28, Math.min(0.28, vx * 0.0011)) * (facingLeft ? -1 : 1);
+    } else if (!grounded) {
+      poseT = (player.vy || 0) < 0 ? 0.55 : -0.25;
+      leanT = Math.max(-0.15, Math.min(0.15, vx * 0.0006)) * (facingLeft ? -1 : 1);
+    } else if (anim === 'CROUCH' || player.crouching) {
+      crouchT = 7; leanT = 0.12;
+    } else if (anim === 'VICTORY_POSE') {
+      bobT = -Math.abs(Math.sin(timeSec * 8)) * 6;
+    } else if (anim === 'DEFEAT_POSE') {
+      crouchT = 8; leanT = 0.25;
+    } else if (!moving) {
+      bobT = Math.sin(timeSec * 3.4 + (player.id ? String(player.id).length : 0)) * 1.2; // breathing
+    }
+    if (moving) {
+      bobT += -Math.abs(Math.sin(av.phase)) * (1.4 + speed / 90);
+      leanT += Math.min(0.16, speed / 1300) * (Math.sign(vx) === (facingLeft ? -1 : 1) ? 1 : -0.6);
+    }
+    av.pose += (poseT - av.pose) * ease(10);
+    av.bob += (bobT - av.bob) * ease(18);
+    av.lean += (leanT - av.lean) * ease(9);
+    av.crouch += (crouchT - av.crouch) * ease(16);
+
+    // landing squash & air tracking
+    if (!grounded) av.airVy = player.vy || 0;
+    if (grounded && !av.wasGround && av.airVy > 140) av.squash = Math.min(1, av.airVy / 520);
+    av.wasGround = grounded;
+    av.squash *= Math.exp(-11 * dtA);
+
+    // hit flinch
+    const hitNow = (player.hitFlashTimer || 0) > 0;
+    if (hitNow && !av.hitPrev) av.flinch = 1;
+    av.hitPrev = hitNow;
+    av.flinch *= Math.exp(-9 * dtA);
+
+    // turning: body flips through a quick squash instead of snapping
+    av.faceS += ((facingLeft ? -1 : 1) - av.faceS) * ease(26);
+    const faceScale = Math.abs(av.faceS) < 0.18 ? (av.faceS < 0 ? -0.18 : 0.18) : av.faceS;
+
+    // death fall & respawn pop
+    if (dead) { av.deadT += dtA; av.wasDead = true; }
+    else { if (av.wasDead) { av.spawnPop = 1; av.wasDead = false; } av.deadT = 0; }
+    av.spawnPop *= Math.exp(-7 * dtA);
+
+    const bodyBobY = av.bob;
+    const torsoLean = av.lean - av.flinch * 0.2;
+    const legSwing = av.walkW * Math.sin(av.phase) * av.amp + (1 - av.walkW) * av.pose;
+    const crouchOffset = av.crouch;
+
+    // ground contact shadow
+    if (!isPreview && grounded && !dead) {
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.ellipse(0, PLAYER_FEET_Y, 15 + av.squash * 4, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (dead) {
+      const fallK = Math.min(1, av.deadT * 3.4);
+      const fall = fallK * fallK * (3 - 2 * fallK);
+      ctx.translate(0, fall * 12);
+      ctx.rotate((facingLeft ? -1 : 1) * fall * Math.PI / 2.1);
+      ctx.globalAlpha = av.deadT > 2.0 ? Math.max(0.25, 0.85 - (av.deadT - 2.0)) : 0.9;
     } else if (anim === 'RESPAWN') {
       ctx.globalAlpha = 0.65 + 0.35 * Math.sin(timeSec * 18);
+    }
+    if (av.spawnPop > 0.01 || av.squash > 0.01) {
+      const sx = 1 + av.squash * 0.16 - av.spawnPop * 0.2;
+      const sy = 1 - av.squash * 0.2 + av.spawnPop * 0.25;
+      ctx.translate(0, PLAYER_FEET_Y);
+      ctx.scale(sx, sy);
+      ctx.translate(0, -PLAYER_FEET_Y);
     }
 
     // Damage hit flash
     const hitFlash = player.hitFlashTimer > 0 || anim === 'DAMAGE_HIT';
-
-    // Bobbing & leg stride cycles across the 23 animation states
-    let bodyBobY = 0;
-    let torsoLean = 0;
-    let legSwing = 0;
-    let crouchOffset = 0;
-
-    if (anim === 'IDLE' || anim === 'AIM') {
-      bodyBobY = Math.sin(timeSec * 4.2) * 1.4;
-    } else if (anim === 'WALK') {
-      bodyBobY = Math.abs(Math.sin(timeSec * 10)) * -2.2;
-      legSwing = Math.sin(timeSec * 10) * 0.48;
-      torsoLean = 0.06;
-    } else if (anim === 'RUN') {
-      bodyBobY = Math.abs(Math.sin(timeSec * 15)) * -3.5;
-      legSwing = Math.sin(timeSec * 15) * 0.78;
-      torsoLean = 0.14;
-    } else if (anim === 'CROUCH') {
-      crouchOffset = 7;
-      torsoLean = 0.12;
-    } else if (
-      anim === 'JETPACK_ACTIVATE' ||
-      anim === 'JETPACK_HOVER' ||
-      anim === 'JETPACK_FLY_UP' ||
-      anim === 'JETPACK_FLY_DOWN'
-    ) {
-      bodyBobY = Math.sin(timeSec * 12) * 1.8;
-      torsoLean = (player.vx || 0) * 0.0008;
-      legSwing = 0.22;
-    } else if (anim === 'JUMP' || anim === 'FALL') {
-      legSwing = 0.35;
-    } else if (anim === 'VICTORY_POSE') {
-      bodyBobY = -Math.abs(Math.sin(timeSec * 8)) * 6;
-    } else if (anim === 'DEFEAT_POSE') {
-      crouchOffset = 8;
-      torsoLean = 0.25;
-    }
 
     // Active Shield Aura
     if ((player.shield || 0) > 0 && player.hp > 0) {
@@ -112,9 +172,7 @@ window.StrikeCharacterRenderer = (function () {
     }
 
     ctx.save();
-    if (facingLeft) {
-      ctx.scale(-1, 1);
-    }
+    ctx.scale(faceScale, 1);
     ctx.translate(0, bodyBobY + crouchOffset);
     ctx.rotate(torsoLean);
 
@@ -136,7 +194,7 @@ window.StrikeCharacterRenderer = (function () {
       anim === 'JETPACK_HOVER' ||
       anim === 'JETPACK_FLY_UP'
     ) {
-      const flameLen = 16 + Math.random() * 14;
+      const flameLen = (player.jetpacking ? 18 : 12) + Math.random() * 14 + Math.sin(timeSec * 60) * 2;
       const grad = ctx.createLinearGradient(0, 15, 0, 15 + flameLen);
       grad.addColorStop(0, '#FFFFFF');
       grad.addColorStop(0.4, jetpack.flame || '#38BDF8');

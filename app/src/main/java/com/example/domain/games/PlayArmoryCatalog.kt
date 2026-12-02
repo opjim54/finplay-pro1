@@ -201,9 +201,33 @@ object PlayArmoryCatalog {
     const val EQUIPPED_CAR_LAUNCHER_SLOT_KEY = "car_launcher_slot"
 
     const val CAR_BODY_INTERCEPTOR = "car_body_interceptor"
-    const val CAR_BODY_APEX_GT = "car_body_apex_gt"
+    const val CAR_BODY_BLAZE_ORANGE = "car_body_blaze_orange"
+    const val CAR_BODY_VIPER_GREEN = "car_body_viper_green"
+    const val CAR_BODY_SHADOW_GT = "car_body_shadow_gt"
+    const val CAR_BODY_TRAILBLAZER = "car_body_trailblazer"
+    const val CAR_BODY_RAPTOR_4X4 = "car_body_raptor_4x4"
     const val CAR_BODY_TITAN_ARMOR = "car_body_titan_armor"
-    val CAR_BODY_IDS: List<String> = listOf(CAR_BODY_INTERCEPTOR, CAR_BODY_APEX_GT, CAR_BODY_TITAN_ARMOR)
+    const val CAR_BODY_DOZER_TITAN = "car_body_dozer_titan"
+    const val CAR_BODY_WAR_HAULER = "car_body_war_hauler"
+    const val CAR_BODY_TIMBER_RIG = "car_body_timber_rig"
+    const val CAR_BODY_CRIMSON_SEMI = "car_body_crimson_semi"
+    const val CAR_BODY_OBSIDIAN_SEMI = "car_body_obsidian_semi"
+    const val CAR_BODY_APEX_GT = "car_body_apex_gt"
+    val CAR_BODY_IDS: List<String> = listOf(
+        CAR_BODY_INTERCEPTOR,
+        CAR_BODY_BLAZE_ORANGE,
+        CAR_BODY_VIPER_GREEN,
+        CAR_BODY_SHADOW_GT,
+        CAR_BODY_TRAILBLAZER,
+        CAR_BODY_RAPTOR_4X4,
+        CAR_BODY_TITAN_ARMOR,
+        CAR_BODY_DOZER_TITAN,
+        CAR_BODY_WAR_HAULER,
+        CAR_BODY_TIMBER_RIG,
+        CAR_BODY_CRIMSON_SEMI,
+        CAR_BODY_OBSIDIAN_SEMI,
+        CAR_BODY_APEX_GT
+    )
 
     const val CAR_GUN_NONE = "car_gun_none"
     const val CAR_GUN_VULCAN = "car_gun_vulcan"
@@ -644,39 +668,149 @@ object PlayArmoryCatalog {
             validityDays = 30
         ),
 
-        // Apex Fury 3D Car Racing — Chassis, Mounted Guns & Rocket Launchers
+        // Apex Fury 3D Car Racing — 13 Blender Combat Cars & Trucks, Guns & Rocket Launchers
         ArmoryItem(
             id = CAR_BODY_INTERCEPTOR,
             category = ArmoryItemCategory.CAR_BODY,
             titleEn = "Interceptor GT (Starter)",
             titleBn = "ইন্টারসেপ্টর GT (স্টার্টার)",
-            descEn = "Balanced midnight cyan supercar chassis for highway combat racing.",
-            descBn = "হাইওয়ে কমব্যাট রেসিংয়ের জন্য ব্যালেন্সড সুপারকার চ্যাসিস।",
+            descEn = "Cyan-striped combat coupe with pop-up roof turret & side missile pods.",
+            descBn = "রুফ টারেট ও সাইড মিসাইল পডযুক্ত স্টার্টার কমব্যাট সুপারকার।",
             priceGameCoins = 0.0,
             iconGlyph = "🏎️",
             previewAccentHex = 0xFF06B6D4
         ),
         ArmoryItem(
-            id = CAR_BODY_APEX_GT,
+            id = CAR_BODY_BLAZE_ORANGE,
             category = ArmoryItemCategory.CAR_BODY,
-            titleEn = "Apex Nitro Hypercar",
-            titleBn = "অ্যাপেক্স নাইট্রো হাইপারকার",
-            descEn = "+14% Top Speed & faster Nitro recharge with crimson aero wing.",
-            descBn = "+১৪% টপ স্পিড ও দ্রুত নাইট্রো রিচার্জ অ্যারো সুপারকার।",
-            priceGameCoins = 75.0,
-            iconGlyph = "⚡",
+            titleEn = "Blaze Orange GT",
+            titleBn = "ব্লেজ অরেঞ্জ GT",
+            descEn = "Agile street fastback with quick drift recovery & deployable weapons.",
+            descBn = "দ্রুত ড্রিফট কন্ট্রোল ও হাইড্রোলিক গান-লঞ্চারসহ স্ট্রিট ফাস্টব্যাক।",
+            priceGameCoins = 10.0,
+            iconGlyph = "🧡",
             previewAccentHex = 0xFFF97316
+        ),
+        ArmoryItem(
+            id = CAR_BODY_VIPER_GREEN,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Viper Strike RS",
+            titleBn = "ভাইপার স্ট্রাইক RS",
+            descEn = "Dual-stripe emerald coupe tuned for high-speed corner grip.",
+            descBn = "হাই-স্পিড কর্নারিং গ্রিপ ও ডুয়াল রেসিং স্ট্রাইপ কুপে।",
+            priceGameCoins = 15.0,
+            iconGlyph = "💚",
+            previewAccentHex = 0xFF10B981
+        ),
+        ArmoryItem(
+            id = CAR_BODY_SHADOW_GT,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Shadow Stealth Muscle",
+            titleBn = "শ্যাডো স্টেলথ মাসল",
+            descEn = "Matte-black street muscle car with reinforced bullbar & twin launchers.",
+            descBn = "ম্যাট-ব্ল্যাক মাসল কার ও শক্তিশালী বুলবার আর্মার।",
+            priceGameCoins = 20.0,
+            iconGlyph = "🖤",
+            previewAccentHex = 0xFF475569
+        ),
+        ArmoryItem(
+            id = CAR_BODY_TRAILBLAZER,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Trailblazer 4x4 Pickup",
+            titleBn = "ট্রেইলব্লেজার ৪x৪ পিকআপ",
+            descEn = "Armored tactical pickup truck with cargo-bed rocket pods & roof gun.",
+            descBn = "কার্গো-বেড রকেট লঞ্চার ও রুফ মেশিনগানযুক্ত ট্যাকটিক্যাল পিকআপ।",
+            priceGameCoins = 25.0,
+            iconGlyph = "🛻",
+            previewAccentHex = 0xFF94A3B8
+        ),
+        ArmoryItem(
+            id = CAR_BODY_RAPTOR_4X4,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Raptor Red Monster 4x4",
+            titleBn = "র‍্যাপ্টর রেড মনস্টার ৪x৪",
+            descEn = "Heavy crimson offroad 4x4 built for ramming rivals & surviving crashes.",
+            descBn = "ক্র্যাশ প্রতিরোধী হেভি ৪x৪ মনস্টার ট্রাক ও পপ-আউট রকেট পড।",
+            priceGameCoins = 30.0,
+            iconGlyph = "🚙",
+            previewAccentHex = 0xFFEF4444
         ),
         ArmoryItem(
             id = CAR_BODY_TITAN_ARMOR,
             category = ArmoryItemCategory.CAR_BODY,
-            titleEn = "Titan Juggernaut V8",
-            titleBn = "টাইটান জগারনট V8",
-            descEn = "+35% Heavy Armored Chassis — absorbs barriers & rival blasts.",
-            descBn = "+৩৫% হেভি আর্মার্ড বডি — বাধা ও রকেটের ক্ষতি কমায়।",
-            priceGameCoins = 120.0,
+            titleEn = "Titan Tactical SUV",
+            titleBn = "টাইটান ট্যাকটিক্যাল SUV",
+            descEn = "Matte-black armored SUV — absorbs heavy crash impacts & blasts.",
+            descBn = "হেভি আর্মার্ড SUV — সংঘর্ষ ও রকেটের ক্ষতি অনেক কমায়।",
+            priceGameCoins = 40.0,
             iconGlyph = "🛡️",
             previewAccentHex = 0xFF8B5CF6
+        ),
+        ArmoryItem(
+            id = CAR_BODY_DOZER_TITAN,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Iron Dozer Heavy Rig",
+            titleBn = "আয়রন ডোজার হেভি রিগ",
+            descEn = "Armored front-loader bulldozer! Massive crash weight plows through traffic.",
+            descBn = "আর্মার্ড বুলডোজার! রাস্তার বাধা ও প্রতিপক্ষের গাড়ি উড়িয়ে দেয়।",
+            priceGameCoins = 45.0,
+            iconGlyph = "🚜",
+            previewAccentHex = 0xFFEAB308
+        ),
+        ArmoryItem(
+            id = CAR_BODY_WAR_HAULER,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "War Hauler Flatbed Truck",
+            titleBn = "ওয়ার হলার ফ্ল্যাটবেড ট্রাক",
+            descEn = "6-wheel gold combat cargo truck with cab roof cannon & dual side pods.",
+            descBn = "৬-চাকার হেভি কমব্যাট ট্রাক — রুফ ক্যানন ও সাইড রকেট লঞ্চারসহ।",
+            priceGameCoins = 55.0,
+            iconGlyph = "🚚",
+            previewAccentHex = 0xFFD97706
+        ),
+        ArmoryItem(
+            id = CAR_BODY_TIMBER_RIG,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Goliath Industrial Truck",
+            titleBn = "গোলিয়াথ ইন্ডাস্ট্রিয়াল ট্রাক",
+            descEn = "Heavy 6x6 steel cargo hauler with extreme collision stability.",
+            descBn = "হেভি ৬x৬ স্টিল কার্গো ট্রাক ও শক্তিশালী আর্মার।",
+            priceGameCoins = 60.0,
+            iconGlyph = "🚛",
+            previewAccentHex = 0xFF3B82F6
+        ),
+        ArmoryItem(
+            id = CAR_BODY_CRIMSON_SEMI,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Crimson Fury 18-Wheeler",
+            titleBn = "ক্রিমসন ফিউরি সেমি-ট্রাক",
+            descEn = "Massive crimson highway semi-trailer with brutal ramming mass & weaponry.",
+            descBn = "বিশাল ক্রিমসন সেমি-ট্রেলার ট্রাক — হাইওয়েতে অপ্রতিরোধ্য শক্তি।",
+            priceGameCoins = 70.0,
+            iconGlyph = "🚒",
+            previewAccentHex = 0xFFDC2626
+        ),
+        ArmoryItem(
+            id = CAR_BODY_OBSIDIAN_SEMI,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Obsidian Stealth Semi",
+            titleBn = "অবসিডিয়ান স্টেলথ সেমি",
+            descEn = "Armored black 18-wheeler juggernaut with maximum highway armor.",
+            descBn = "আর্মার্ড ব্ল্যাক ১৮-হুইলার জগারনট ও সর্বোচ্চ আর্মার।",
+            priceGameCoins = 75.0,
+            iconGlyph = "🏴",
+            previewAccentHex = 0xFF1E293B
+        ),
+        ArmoryItem(
+            id = CAR_BODY_APEX_GT,
+            category = ArmoryItemCategory.CAR_BODY,
+            titleEn = "Koenigsegg Apex Hypercar",
+            titleBn = "কোয়েনিগসেগ অ্যাপেক্স হাইপারকার",
+            descEn = "Flagship 338 KM/H carbon hypercar with pop-out Gatling turret & missiles.",
+            descBn = "৩৩৮ কিমি/ঘণ্টা কার্বন হাইপারকার — পপ-আউট গান ও মিসাইলসহ।",
+            priceGameCoins = 85.0,
+            iconGlyph = "⚡",
+            previewAccentHex = 0xFFEA580C
         ),
         ArmoryItem(
             id = CAR_GUN_VULCAN,

@@ -214,9 +214,23 @@ window.StrikeGameEngine = (function () {
     requestAnimationFrame(gameLoop);
   }
 
+  let renderDprCap = 2;
+  let perfEma = 1 / 60, perfAcc = 0;
+  function adaptRenderScale(frameDt) {
+    perfEma = perfEma * 0.94 + Math.min(0.1, frameDt) * 0.06;
+    perfAcc += frameDt;
+    if (perfAcc < 2.5) return;
+    perfAcc = 0;
+    const devDpr = window.devicePixelRatio || 1;
+    let cap = renderDprCap;
+    if (perfEma > 1 / 47 && cap > 1) cap = Math.max(1, cap - 0.25);
+    else if (perfEma < 1 / 58 && cap < 2 && cap < devDpr) cap = Math.min(2, cap + 0.25);
+    if (cap !== renderDprCap) { renderDprCap = cap; resizeCanvas(); }
+  }
+
   function resizeCanvas() {
     if (!canvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(renderDprCap, 2, window.devicePixelRatio || 1);
     canvas.width = Math.floor(window.innerWidth * dpr);
     canvas.height = Math.floor(window.innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -434,6 +448,10 @@ window.StrikeGameEngine = (function () {
     document.getElementById('pause-modal').style.display = 'none';
     document.getElementById('combat-hud-layer').style.display = 'block';
 
+    if (window.StrikeAudio) {
+      window.StrikeAudio.play('match_start', 'sfx');
+      if (window.StrikeAudio.startAmbient) window.StrikeAudio.startAmbient(currentMap.ambientType || currentMap.name);
+    }
     isRunning = true;
     isPaused = false;
     updateHudDom();
@@ -446,15 +464,20 @@ window.StrikeGameEngine = (function () {
     const frameDt = Number.isFinite(rawDt) ? Math.min(MAX_ACCUM_DT, Math.max(0, rawDt)) : FIXED_DT;
     lastFrameMs = timestampMs;
     elapsedSec += frameDt;
+    if (isRunning && !isPaused && !document.hidden) adaptRenderScale(frameDt);
 
     if (isRunning && !isPaused) {
       physicsAccumulator = Math.min(MAX_ACCUM_DT, physicsAccumulator + frameDt);
       let subSteps = 0;
       while (physicsAccumulator >= FIXED_DT && subSteps < 4 && isRunning && !isPaused) {
+        for (let i = 0; i < players.length; i++) { players[i]._px = players[i].x; players[i]._py = players[i].y; }
         updateMatch(FIXED_DT);
         physicsAccumulator -= FIXED_DT;
         subSteps++;
       }
+      // Interpolate soldiers between the last two fixed physics steps => smooth on 90/120 Hz screens
+      const alpha = Math.max(0, Math.min(1, physicsAccumulator / FIXED_DT));
+      beginRenderInterpolation(alpha);
       updateCamera(frameDt);
       updateHudDom();
     }
@@ -463,8 +486,30 @@ window.StrikeGameEngine = (function () {
     } else if (previewCtx) {
       renderCustomizationPreview();
     }
+    endRenderInterpolation();
 
     requestAnimationFrame(gameLoop);
+  }
+
+  const _interpSaved = [];
+  function beginRenderInterpolation(alpha) {
+    _interpSaved.length = 0;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (typeof p._px !== 'number') continue;
+      const dx = p.x - p._px, dy = p.y - p._py;
+      if (dx * dx + dy * dy > 80 * 80) continue; // teleport / respawn: don't smear
+      _interpSaved.push(p, p.x, p.y);
+      p.x = p._px + dx * alpha;
+      p.y = p._py + dy * alpha;
+    }
+  }
+  function endRenderInterpolation() {
+    for (let i = 0; i < _interpSaved.length; i += 3) {
+      _interpSaved[i].x = _interpSaved[i + 1];
+      _interpSaved[i].y = _interpSaved[i + 2];
+    }
+    _interpSaved.length = 0;
   }
 
   function updateMatch(dt) {
@@ -544,7 +589,10 @@ window.StrikeGameEngine = (function () {
   }
 
   function applyLocalInputToPlayer(p, dt) {
-    if (p.hp <= 0) return;
+    if (p.hp <= 0) {
+      if (window.StrikeAudio && window.StrikeAudio.setLoop) window.StrikeAudio.setLoop('jetpack_thrust', false);
+      return;
+    }
     const wep = window.StrikeArsenal.getWeapon(p.weaponId);
     const crouchMult = p.crouching ? 0.56 : 1.0;
     const speedMult = (wep.weightSpeedMult || 1.0) * (p.speedBoostTimer > 0 ? 1.32 : 1.0) * crouchMult;
@@ -573,16 +621,26 @@ window.StrikeGameEngine = (function () {
 
     // Jetpack Thrust
     const wantJet = input.jetpack || (input.moveY < -0.75 && !p.onGround);
-    if (wantJet && p.fuel > 1) {
+    if (p.fuel <= 1) p.jetLocked = true;            // burned out: must recover before relighting
+    if (p.jetLocked && p.fuel >= 18) p.jetLocked = false;
+    if (wantJet && !p.jetLocked) {
+      if (!p.jetpacking) {
+        p.jetSpool = 0;
+        if (p.onGround) p.vy = Math.min(p.vy, -120); // crisp lift-off
+      }
       p.jetpacking = true;
-      p.vy += JETPACK_THRUST * dt;
+      p.jetSpool = Math.min(1, (p.jetSpool || 0) + dt * 8);   // ~0.12 s thrust spool-up
+      p.vy += JETPACK_THRUST * (0.55 + 0.45 * p.jetSpool) * dt;
       if (p.vy < MAX_RISE_SPEED) p.vy = MAX_RISE_SPEED;
       p.fuel = Math.max(0, p.fuel - 30 * dt);
-      if (Math.random() < 0.35) {
-        spawnParticle(p.x - Math.cos(p.aimAngle) * 10, p.y + 12, (Math.random() - 0.5) * 40, 120, '#38BDF8', 0.25);
-      }
     } else {
+      if (p.jetpacking && p.fuel <= 1) {
+        floatingTexts.push({ x: p.x, y: p.y - 40, text: 'NO FUEL', color: '#F59E0B', life: 0.7 });
+      }
       p.jetpacking = false;
+    }
+    if (window.StrikeAudio && window.StrikeAudio.setLoop) {
+      window.StrikeAudio.setLoop('jetpack_thrust', p.jetpacking, 'sfx');
     }
 
     // 360° Aim & Shoot
@@ -714,6 +772,7 @@ window.StrikeGameEngine = (function () {
     p.vy = Math.max(-680, Math.min(MAX_FALL_SPEED, p.vy));
 
     clampSoldierToMapBounds(p);
+    updateSoldierFeedback(p, dt);
 
     // Determine current Animation State out of the 23 states
     if (p.reloadTimerMs > 0) {
@@ -736,6 +795,42 @@ window.StrikeGameEngine = (function () {
       p.animState = 'RESPAWN';
     } else {
       p.animState = 'IDLE';
+    }
+  }
+
+  // Footsteps synced to stride, landing thuds & dust, jetpack flame/smoke for every soldier
+  function updateSoldierFeedback(p, dt) {
+    const localP = getLocalPlayer();
+    const dist = localP ? Math.hypot(p.x - localP.x, p.y - localP.y) : 0;
+    const audible = dist < 900;
+    if (p.onGround && !p.crouching && Math.abs(p.vx) > 30) {
+      p._stepAcc = (p._stepAcc || 0) + Math.abs(p.vx) * dt;
+      if (p._stepAcc > 52) {
+        p._stepAcc = 0;
+        if (audible) window.StrikeAudio.play('footstep', 'sfx', dist, p.x);
+      }
+    } else {
+      p._stepAcc = 0;
+    }
+    if (!p.onGround) {
+      p._airVy = p.vy;
+    } else if (p._wasGround === false && (p._airVy || 0) > 230) {
+      const hard = Math.min(1, (p._airVy - 230) / 260);
+      if (audible) window.StrikeAudio.play('land_thud', 'sfx', dist, p.x);
+      for (let i = 0; i < 4 + Math.round(hard * 6); i++) {
+        spawnParticle(p.x + (Math.random() - 0.5) * 22, p.y + PLAYER_HALF_H - 2, (Math.random() - 0.5) * 130, -30 - Math.random() * 50, 'rgba(203,213,225,0.9)', 0.35);
+      }
+      if (p.isLocal && hard > 0.4) screenShake = Math.max(screenShake, 3 + hard * 3);
+    }
+    p._wasGround = p.onGround;
+    if (p.jetpacking) {
+      p._jetFx = (p._jetFx || 0) + dt;
+      if (p._jetFx > 0.035) {
+        p._jetFx = 0;
+        const back = Math.cos(p.aimAngle) < 0 ? 12 : -12;
+        spawnParticle(p.x + back, p.y + 10, (Math.random() - 0.5) * 50, 170 + Math.random() * 60, Math.random() < 0.5 ? '#FDBA74' : '#38BDF8', 0.22);
+        if (Math.random() < 0.45) spawnParticle(p.x + back, p.y + 18, (Math.random() - 0.5) * 30, 60, 'rgba(148,163,184,0.75)', 0.5);
+      }
     }
   }
 
@@ -888,7 +983,7 @@ window.StrikeGameEngine = (function () {
 
     const localP = getLocalPlayer();
     const dist = localP ? Math.hypot(p.x - localP.x, p.y - localP.y) : 0;
-    window.StrikeAudio.play(wep.sfx || 'rifle_fire', 'weapon', dist);
+    window.StrikeAudio.play(wep.sfx || 'rifle_fire', 'weapon', dist, p.x);
 
     // Recoil pushback on heavy weapons
     p.vx -= Math.cos(p.aimAngle) * (wep.recoil || 1) * 8;
@@ -896,7 +991,19 @@ window.StrikeGameEngine = (function () {
     const pellets = wep.pellets || 1;
     const dmgMult = p.damageBoostTimer > 0 ? 1.65 : 1.0;
     const scopeSpec = window.StrikeArsenal.getWeaponScope ? window.StrikeArsenal.getWeaponScope(wep) : null;
-    const effectiveSpread = (wep.spreadDeg || 2) * (p.scoped && scopeSpec ? (scopeSpec.spreadMult || 0.5) : 1.0);
+    let stanceMult = 1.0;
+    if (p.crouching) stanceMult *= 0.6;
+    else if (!p.onGround) stanceMult *= p.jetpacking ? 1.45 : 1.3;
+    else if (Math.abs(p.vx) > 60) stanceMult *= 1.25;
+    const effectiveSpread = (wep.spreadDeg || 2) * stanceMult * (p.scoped && scopeSpec ? (scopeSpec.spreadMult || 0.5) : 1.0);
+    if (p.isLocal && !wep.isMelee) {
+      screenShake = Math.max(screenShake, Math.min(9, 1.2 + (wep.recoil || 1) * 0.9 + (wep.pellets ? 2 : 0)));
+    }
+    if (!wep.isMelee && !wep.isFlame && dist < 900) {
+      // ejected shell casing
+      const side = Math.cos(p.aimAngle) >= 0 ? -1 : 1;
+      spawnParticle(p.x, p.y - 8, side * (60 + Math.random() * 60), -140 - Math.random() * 60, '#FBBF24', 0.55, true);
+    }
 
     const platforms = (currentMap && currentMap.platforms) || [];
     const shoulderX = p.x;
@@ -976,7 +1083,7 @@ window.StrikeGameEngine = (function () {
     p.weaponId = p.weaponSlots[p.activeSlotIndex];
     p.animState = 'WEAPON_SWITCH';
     if (p.isLocal) {
-      window.StrikeAudio.play('reload_clip', 'sfx');
+      window.StrikeAudio.play('weapon_switch', 'sfx');
       updateHudDom();
     }
   }
@@ -1125,6 +1232,9 @@ window.StrikeGameEngine = (function () {
           continue;
         } else {
           applyDamageToSoldier(hitTarget, b.damage, b.ownerId, b.ownerName, b.weaponName, Math.atan2(b.vy, b.vx), false);
+          const lpH = getLocalPlayer();
+          if (lpH && b.ownerId === lpH.id) window.StrikeAudio.play('hit_marker', 'sfx');
+          else if (lpH && hitTarget.id === lpH.id) window.StrikeAudio.play('player_hurt', 'sfx');
           if (b.pierce && (!b.hitIds || b.hitIds.length < 1)) {
             b.hitIds.push(hitTarget.id);
             b.damage = Math.round(b.damage * 0.72);
@@ -1135,7 +1245,21 @@ window.StrikeGameEngine = (function () {
         }
       }
 
+      // bullet whiz when an enemy round passes close to the local soldier
+      if (!b.whizzed && !b.isFlame) {
+        const lp = getLocalPlayer();
+        if (lp && lp.hp > 0 && lp.id !== b.ownerId) {
+          const d = Math.hypot(nextX - lp.x, nextY - lp.y);
+          if (d < 46) { b.whizzed = true; window.StrikeAudio.play('bullet_whiz', 'weapon', d * 2, nextX); }
+        }
+      }
+
       if (wallHit) {
+        if (!b.explosiveRadius && !b.isFlame && Math.random() < 0.6) {
+          const lp = getLocalPlayer();
+          const d = lp ? Math.hypot(wallHit.x - lp.x, wallHit.y - lp.y) : 0;
+          if (d < 700) window.StrikeAudio.play('bullet_impact', 'weapon', d, wallHit.x);
+        }
         if (b.isSawBlade && b.bouncesLeft > 0) {
           b.bouncesLeft -= 1;
           b.x = wallHit.x + wallHit.nx * 2.5;
@@ -1963,7 +2087,21 @@ window.StrikeGameEngine = (function () {
       }
     });
 
-    if (!closestEnemy) return;
+    // ── Tactical goals: survive (health), re-arm (better gun / ammo), dodge grenades, reload in cover ──
+    const goal = chooseBotGoal(bot, closestEnemy, minDist);
+    if (goal) {
+      const gdx = goal.x - bot.x, gdy = goal.y - bot.y;
+      ai.strafeDir = Math.abs(gdx) > 12 ? Math.sign(gdx) : 0;
+      ai.wantJetpack = gdy < -50 || (goal.flee && bot.fuel > 30);
+      if (goal.flee) ai.strafeDir = goal.dir;
+      ai.thinkTimer = Math.max(ai.thinkTimer, 0.25);
+      if (goal.loot && Math.hypot(gdx, gdy) < 34) botEquipLoot(bot, goal.loot);
+    }
+
+    if (!closestEnemy) {
+      if (goal) applyBotMovement(bot, ai, dt, (bot.botDifficulty || matchConfig.botDifficulty || 'NOOB'));
+      return;
+    }
 
     const dx = closestEnemy.x - bot.x;
     const dy = closestEnemy.y - bot.y;
@@ -1975,7 +2113,7 @@ window.StrikeGameEngine = (function () {
     // Wide aim error & slow reaction for Noob bots so players can enjoy relaxed tactical gunfights
     const aimSpread = diff === 'HARD' ? 0.08 : diff === 'MEDIUM' ? 0.22 : 0.44;
 
-    if (ai.thinkTimer <= 0) {
+    if (ai.thinkTimer <= 0 && !goal) {
       ai.thinkTimer = isNoob ? (1.15 + Math.random() * 0.55) : (diff === 'MEDIUM' ? 0.72 : 0.42);
       ai.strafeDir = Math.abs(dx) > 320 ? Math.sign(dx) : (Math.random() < 0.45 ? 0 : (Math.random() < 0.5 ? -1 : 1));
       ai.wantJetpack = dy < -140 || (bot.fuel > 75 && Math.random() < (isNoob ? 0.22 : 0.40));
@@ -1990,23 +2128,13 @@ window.StrikeGameEngine = (function () {
       bot.aimAngle = targetAngle + (Math.random() - 0.5) * aimSpread;
     }
 
-    // Unstick bots cleanly if blocked against a solid wall
-    if (Math.abs(ai.strafeDir) > 0 && Math.abs(bot.vx) < 4 && bot.onGround && Math.random() < 0.08) {
-      bot.vy = JUMP_VELOCITY * 0.92;
-      bot.onGround = false;
-    }
+    applyBotMovement(bot, ai, dt, diff);
 
-    const moveFactor = diff === 'NOOB' ? 0.52 : diff === 'EASY' ? 0.64 : diff === 'MEDIUM' ? 0.78 : 0.90;
-    const targetBotVx = ai.strafeDir * MOVE_SPEED * moveFactor;
-    bot.vx += (targetBotVx - bot.vx) * Math.min(1, 9.5 * dt);
-
-    if (ai.wantJetpack && bot.fuel > 25) {
-      bot.jetpacking = true;
-      bot.vy += JETPACK_THRUST * 0.85 * dt;
-      if (bot.vy < MAX_RISE_SPEED) bot.vy = MAX_RISE_SPEED;
-      bot.fuel = Math.max(0, bot.fuel - 24 * dt);
-    } else {
-      bot.jetpacking = false;
+    // Tactical reload when the magazine runs low and no one is close
+    const wepNow = window.StrikeArsenal.getWeapon(bot.weaponId);
+    if (!wepNow.isMelee && bot.reloadTimerMs <= 0 && minDist > 420 &&
+        bot.magAmmo[bot.activeSlotIndex] < wepNow.magSize * 0.35 && bot.reserveAmmo[bot.activeSlotIndex] > 0) {
+      startReload(bot);
     }
 
     // Only fire if enemy is within sight range, line-of-sight is clear (not blocked by a wall), and burst pause expired
@@ -2024,6 +2152,109 @@ window.StrikeGameEngine = (function () {
       ai.grenadeCooldown = 9.5;
       throwGrenade(bot);
     }
+  }
+
+  function applyBotMovement(bot, ai, dt, diff) {
+    // Unstick bots cleanly if blocked against a solid wall
+    if (Math.abs(ai.strafeDir) > 0 && Math.abs(bot.vx) < 4 && bot.onGround && Math.random() < 0.08) {
+      bot.vy = JUMP_VELOCITY * 0.92;
+      bot.onGround = false;
+    }
+    const moveFactor = diff === 'NOOB' ? 0.52 : diff === 'EASY' ? 0.64 : diff === 'MEDIUM' ? 0.78 : 0.90;
+    const targetBotVx = ai.strafeDir * MOVE_SPEED * moveFactor;
+    bot.vx += (targetBotVx - bot.vx) * Math.min(1, 9.5 * dt);
+
+    if (bot.fuel <= 1) bot.jetLocked = true;
+    if (bot.jetLocked && bot.fuel >= 25) bot.jetLocked = false;
+    if (ai.wantJetpack && !bot.jetLocked && bot.fuel > 4) {
+      bot.jetpacking = true;
+      bot.vy += JETPACK_THRUST * 0.85 * dt;
+      if (bot.vy < MAX_RISE_SPEED) bot.vy = MAX_RISE_SPEED;
+      bot.fuel = Math.max(0, bot.fuel - 24 * dt);
+    } else {
+      bot.jetpacking = false;
+    }
+  }
+
+  function weaponPower(wepId) {
+    const w = window.StrikeArsenal.getWeapon(wepId);
+    if (!w || w.isMelee) return 0;
+    return (w.damage * (w.pellets || 1) * 1000) / Math.max(60, w.fireRateMs || 300) + (w.explosiveRadius ? 60 : 0);
+  }
+
+  function chooseBotGoal(bot, enemy, enemyDist) {
+    const ai = bot.aiState;
+    const diff = bot.botDifficulty || matchConfig.botDifficulty || 'NOOB';
+    const smart = diff === 'MEDIUM' || diff === 'HARD';
+    // 1. Dodge live enemy grenades
+    for (let i = 0; i < grenades.length; i++) {
+      const g = grenades[i];
+      if (g.ownerId === bot.id || (bot.team !== 0 && g.ownerTeam === bot.team)) continue;
+      const d = Math.hypot(g.x - bot.x, g.y - bot.y);
+      if (d < (smart ? 170 : 110)) return { x: bot.x, y: bot.y, flee: true, dir: g.x > bot.x ? -1 : 1 };
+    }
+    // keep a committed goal briefly to avoid dithering
+    if (ai.goal && ai.goalTimer > 0) {
+      ai.goalTimer -= FIXED_DT;
+      if (ai.goal.pk && !ai.goal.pk.active) ai.goal = null;
+      else if (ai.goal.loot && droppedLoot.indexOf(ai.goal.loot) === -1) ai.goal = null;
+      if (ai.goal) return ai.goal;
+    }
+    ai.goal = null;
+    const busy = enemy && enemyDist < (smart ? 260 : 200);
+    // 2. Heal / shield up when hurt
+    if (bot.hp < (smart ? 50 : 35) && !busy) {
+      let best = null, bestD = 1100;
+      pickups.forEach(function (pk) {
+        if (!pk.active || (pk.type !== 'HEALTH' && pk.type !== 'SHIELD')) return;
+        const d = Math.hypot(pk.x - bot.x, pk.y - bot.y);
+        if (d < bestD) { bestD = d; best = pk; }
+      });
+      if (best) { ai.goal = { x: best.x, y: best.y, pk: best }; ai.goalTimer = 2.5; return ai.goal; }
+    }
+    // 3. Re-arm: grab a clearly better dropped weapon, or ammo when dry
+    const curPower = weaponPower(bot.weaponSlots[0]);
+    const dry = (bot.magAmmo[0] || 0) + (bot.reserveAmmo[0] || 0) <= 0;
+    if (!busy || dry) {
+      let best = null, bestScore = 0;
+      for (let i = 0; i < droppedLoot.length; i++) {
+        const l = droppedLoot[i];
+        if (l.kind !== 'WEAPON' || (l.pickupDelay || 0) > 0) continue;
+        const d = Math.hypot(l.x - bot.x, l.y - bot.y);
+        if (d > 650) continue;
+        const gain = weaponPower(l.weaponId) - curPower * (dry ? 0 : 1.15);
+        const score = gain / (1 + d / 250);
+        if (gain > 0 && score > bestScore) { bestScore = score; best = l; }
+      }
+      if (best) { ai.goal = { x: best.x, y: best.y, loot: best }; ai.goalTimer = 2.0; return ai.goal; }
+      if (dry) {
+        let bestA = null, bestD = 1200;
+        pickups.forEach(function (pk) {
+          if (!pk.active || (pk.type !== 'AMMO' && pk.type !== 'WEAPON_CRATE')) return;
+          const d = Math.hypot(pk.x - bot.x, pk.y - bot.y);
+          if (d < bestD) { bestD = d; bestA = pk; }
+        });
+        if (bestA) { ai.goal = { x: bestA.x, y: bestA.y, pk: bestA }; ai.goalTimer = 2.5; return ai.goal; }
+      }
+    }
+    return null;
+  }
+
+  function botEquipLoot(bot, loot) {
+    const idx = droppedLoot.indexOf(loot);
+    if (idx < 0 || loot.kind !== 'WEAPON') return;
+    const newWep = window.StrikeArsenal.getWeapon(loot.weaponId);
+    if (!newWep || newWep.isMelee) return;
+    droppedLoot.splice(idx, 1);
+    const oldId = bot.weaponSlots[0];
+    if (oldId && oldId !== newWep.id) spawnDroppedWeapon(bot.x, bot.y - 10, oldId, (Math.random() - 0.5) * 120, -170, 'Dropped');
+    bot.weaponSlots[0] = newWep.id;
+    bot.activeSlotIndex = 0;
+    bot.weaponId = newWep.id;
+    bot.magAmmo[0] = newWep.magSize;
+    bot.reserveAmmo[0] = newWep.reserveAmmo;
+    bot.reloadTimerMs = 0;
+    bot.aiState.goal = null;
   }
 
   // ---- REMOTE 6-PLAYER NETWORK PACKET HANDLER (Online Firestore & Bluetooth RFCOMM) ----
@@ -2279,6 +2510,7 @@ window.StrikeGameEngine = (function () {
     camera.y += (targetY - camera.y) * Math.min(1, dt * 9.5);
 
     camera.x = Math.max(0, Math.min(Math.max(0, currentMap.width - viewW), camera.x));
+    if (window.StrikeAudio && window.StrikeAudio.setListener) window.StrikeAudio.setListener(localP.x, viewW);
     camera.y = Math.max(0, Math.min(Math.max(0, currentMap.height - viewH), camera.y));
   }
 
@@ -3777,6 +4009,7 @@ window.StrikeGameEngine = (function () {
   }
 
   function finishMatch(reason) {
+    if (window.StrikeAudio && window.StrikeAudio.stopAllLoops) window.StrikeAudio.stopAllLoops();
     isRunning = false;
     const sorted = players.slice().sort(function (a, b) {
       return (b.kills - a.kills) || (a.deaths - b.deaths);
@@ -3847,12 +4080,13 @@ window.StrikeGameEngine = (function () {
       jetBtn.addEventListener('pointerdown', function (e) {
         if (window.StrikeHudEditor.isEditing()) return;
         e.preventDefault();
+        try { jetBtn.setPointerCapture(e.pointerId); } catch (_) {}
         input.jetpack = true;
-        window.StrikeAudio.play('jetpack_thrust', 'sfx');
       });
       const stopJet = function () { input.jetpack = false; };
       jetBtn.addEventListener('pointerup', stopJet);
       jetBtn.addEventListener('pointercancel', stopJet);
+      jetBtn.addEventListener('lostpointercapture', stopJet);
     }
 
     const jumpBtn = document.getElementById('hud-jump-btn');
@@ -3926,6 +4160,7 @@ window.StrikeGameEngine = (function () {
       pttBtn.addEventListener('pointerdown', function (e) {
         if (window.StrikeHudEditor.isEditing()) return;
         e.preventDefault();
+        try { pttBtn.setPointerCapture(e.pointerId); } catch (_) {}
         pttBtn.classList.add('ptt-live');
         window.StrikeNetVoice.setPttPressed(true);
       });
@@ -3935,6 +4170,7 @@ window.StrikeGameEngine = (function () {
       };
       pttBtn.addEventListener('pointerup', releasePtt);
       pttBtn.addEventListener('pointercancel', releasePtt);
+      pttBtn.addEventListener('lostpointercapture', releasePtt);
     }
   }
 
@@ -3966,6 +4202,7 @@ window.StrikeGameEngine = (function () {
     };
     zone.addEventListener('pointerup', resetStick);
     zone.addEventListener('pointercancel', resetStick);
+    zone.addEventListener('lostpointercapture', resetStick);
 
     function handlePointer(e) {
       const rect = zone.getBoundingClientRect();
@@ -4246,6 +4483,7 @@ window.StrikeGameEngine = (function () {
       isPaused = !!p;
       if (isPaused) {
         resetTransientInputs();
+        if (window.StrikeAudio && window.StrikeAudio.stopAllLoops) window.StrikeAudio.stopAllLoops();
       } else {
         lastFrameMs = 0;
         physicsAccumulator = 0;
@@ -4253,6 +4491,7 @@ window.StrikeGameEngine = (function () {
       document.getElementById('pause-modal').style.display = isPaused ? 'flex' : 'none';
     },
     returnToLobby: function () {
+      if (window.StrikeAudio && window.StrikeAudio.stopAllLoops) window.StrikeAudio.stopAllLoops();
       isRunning = false;
       isPaused = false;
       lastFrameMs = 0;

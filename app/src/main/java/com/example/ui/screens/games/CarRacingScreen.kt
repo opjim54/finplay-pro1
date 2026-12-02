@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,12 +115,15 @@ fun CarRacingScreen(
     carLauncherId: String = PlayArmoryCatalog.CAR_LAUNCHER_NONE,
     carHpPercent: Int = 100,
     gameCoins: Double = 0.0,
+    ownedArmoryIds: Set<String> = emptySet(),
     initialBotAccuracy: Int = 55,
     isTournamentMode: Boolean = false,
     activeOnlineRoom: MultiplayerRoomDoc? = null,
     multiplayerRepo: FirestoreMultiplayerRepository? = null,
     onUseNameChangeCard: (String) -> Unit = {},
     onOpenArmoryShop: () -> Unit = {},
+    onBuyArmoryItem: (String) -> Unit = {},
+    onEquipArmoryItem: (String) -> Unit = {},
     onOpenOnlineLobby: () -> Unit = {},
     onOpenTournamentLobby: () -> Unit = {},
     onSaveCarHp: (Int) -> Unit = {},
@@ -151,6 +155,12 @@ fun CarRacingScreen(
     }
 
     // Keep JS engine loadout synced whenever Shop purchases, Repair, or Name change happen
+    val latestOwnedArmoryIds by rememberUpdatedState(ownedArmoryIds)
+    val latestBuyArmoryItem by rememberUpdatedState(onBuyArmoryItem)
+    val latestEquipArmoryItem by rememberUpdatedState(onEquipArmoryItem)
+    val ownedCsv = remember(ownedArmoryIds) {
+        (ownedArmoryIds + PlayArmoryCatalog.CAR_BODY_INTERCEPTOR).joinToString(",")
+    }
     LaunchedEffect(
         playerDisplayName,
         nameChangeCardCharges,
@@ -159,10 +169,12 @@ fun CarRacingScreen(
         carLauncherId,
         carHpPercent,
         gameCoins,
+        ownedCsv,
         webViewRef
     ) {
         val wv = webViewRef ?: return@LaunchedEffect
         val safeName = playerDisplayName.replace("\\", "\\\\").replace("'", "\\'")
+        val safeOwned = ownedCsv.replace("\\", "\\\\").replace("'", "\\'")
         val js = """
             if (window.CarRacingEngine && window.CarRacingEngine.updateHostLoadout) {
               window.CarRacingEngine.updateHostLoadout({
@@ -172,7 +184,8 @@ fun CarRacingScreen(
                 carGunId: '$carGunId',
                 carLauncherId: '$carLauncherId',
                 carHpPercent: $carHpPercent,
-                gameCoins: $gameCoins
+                gameCoins: $gameCoins,
+                ownedArmoryCsv: '$safeOwned'
               });
             }
         """.trimIndent()
@@ -446,6 +459,18 @@ fun CarRacingScreen(
         }
 
         @JavascriptInterface
+        fun buyOrEquipGarageItem(itemId: String) {
+            activity?.runOnUiThread {
+                val item = PlayArmoryCatalog.itemById(itemId) ?: return@runOnUiThread
+                if (item.id in latestOwnedArmoryIds || item.priceGameCoins <= 0.0) {
+                    latestEquipArmoryItem(itemId)
+                } else {
+                    latestBuyArmoryItem(itemId)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun requestRepairCar() {
             activity?.runOnUiThread { showRepairDialog = true }
         }
@@ -583,6 +608,7 @@ fun CarRacingScreen(
                                 else -> "AI"
                             }
                             val safeName = playerDisplayName.replace("\\", "\\\\").replace("'", "\\'")
+                            val safeOwned = ownedCsv.replace("\\", "\\\\").replace("'", "\\'")
                             val bootJs = """
                                 if (window.CarRacingEngine) {
                                   window.CarRacingEngine.init({
@@ -597,7 +623,8 @@ fun CarRacingScreen(
                                     carGunId: '$carGunId',
                                     carLauncherId: '$carLauncherId',
                                     carHpPercent: $carHpPercent,
-                                    gameCoins: $gameCoins
+                                    gameCoins: $gameCoins,
+                                    ownedArmoryCsv: '$safeOwned'
                                   });
                                 }
                             """.trimIndent()

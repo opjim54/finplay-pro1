@@ -179,18 +179,18 @@ class GameEngine {
         const initW = Math.max(window.innerWidth || document.documentElement.clientWidth || 800, 1);
         const initH = Math.max(window.innerHeight || document.documentElement.clientHeight || 450, 1);
         this.renderer.setSize(initW, initH);
-        this._currentPixelRatio = Math.min(window.devicePixelRatio || 1, isMobileWebView ? 1.0 : 1.5);
+        this._maxPixelRatio = Math.min(window.devicePixelRatio || 1, isMobileWebView ? 1.35 : 1.5);
+        this._currentPixelRatio = Math.min(this._maxPixelRatio, 1.0);
         this.renderer.setPixelRatio(this._currentPixelRatio);
         this._slowFrameCount = 0;
         this._animErrorCount = 0;
         this.renderer.shadowMap.enabled = !isMobileWebView;
         if (!isMobileWebView) {
             this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-            this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            this.renderer.toneMappingExposure = 1.15;
-        } else {
-            this.renderer.toneMapping = THREE.NoToneMapping;
         }
+        // Filmic tone mapping everywhere (cheap per-pixel curve): rich colours, no blown-out neon greens
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = isMobileWebView ? 1.05 : 1.12;
 
         this.canvas.addEventListener('webglcontextlost', (e) => {
             e.preventDefault();
@@ -198,7 +198,7 @@ class GameEngine {
         }, false);
 
         // 4. Lighting (Sun & Ambient — balanced for crisp, vibrant character rendering on mobile WebView)
-        const hemiLight = new THREE.HemisphereLight(0xF8FAFC, 0x475569, isMobileWebView ? 1.12 : 0.82);
+        const hemiLight = new THREE.HemisphereLight(0xEAF4FF, 0x4B5563, isMobileWebView ? 0.95 : 0.82);
         this.scene.add(hemiLight);
         this.hemiLight = hemiLight;
 
@@ -234,7 +234,24 @@ class GameEngine {
     initSystems() {
         // 1. Map Builder
         this.map = new WarLandMap(this.scene);
+        const childrenBefore = new Set(this.scene.children);
         this.map.buildMap();
+        // Freeze transforms of all static map geometry: skips ~5k matrix recomputations per frame
+        const dynamicRoots = new Set([this.map.water, this.map.blimp].filter(Boolean));
+        const staticRoots = [];
+        for (const obj of this.scene.children) {
+            if (childrenBefore.has(obj) || dynamicRoots.has(obj)) continue;
+            obj.updateMatrixWorld(true);
+            staticRoots.push(obj);
+        }
+        try {
+            this._mergeStaticGeometry(staticRoots);
+        } catch (mergeErr) {
+            console.warn('[WarLand] Static batching skipped:', mergeErr);
+        }
+        for (const obj of staticRoots) {
+            obj.traverse((o) => { o.matrixAutoUpdate = false; });
+        }
 
         // 2. Player
         this.player = new PlayerController(this.scene, this.camera, this.map);
@@ -340,6 +357,101 @@ class GameEngine {
         if (window.AndroidBridge && typeof window.AndroidBridge.onGameReady === 'function') {
             try { window.AndroidBridge.onGameReady(); } catch (_) {}
         }
+    }
+
+    // Static batching: bakes thousands of opaque map meshes into a few hundred chunked meshes (per material,
+    // per 64m cell) so mobile GPUs issue far fewer draw calls while keeping frustum culling effective.
+    _mergeStaticGeometry(roots) {
+        const CHUNK = 64;
+        const groups = new Map();
+        const v = new THREE.Vector3();
+        const nm = new THREE.Matrix3();
+        let before = 0;
+        const isVisibleChain = (o) => { for (let p = o; p; p = p.parent) { if (!p.visible) return false; } return true; };
+        for (const root of roots) {
+            root.traverse((o) => {
+                if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || !o.geometry || !o.geometry.isBufferGeometry) return;
+                if (Array.isArray(o.material) || !o.material || o.material.transparent || o.material.alphaTest > 0) return;
+                const g = o.geometry;
+                if (!g.attributes.position || (g.morphAttributes && g.morphAttributes.position)) return;
+                if (o.userData && o.userData.noBatch) return;
+                if (!isVisibleChain(o)) return;
+                before++;
+                if (!g.boundingSphere) g.computeBoundingSphere();
+                v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
+                const attrs = Object.keys(g.attributes).filter(k => k === 'position' || k === 'normal' || k === 'uv').sort().join(',');
+                if (attrs.indexOf('normal') === -1) return;
+                const key = o.material.uuid + '|' + attrs + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + '|' + Math.floor(v.x / CHUNK) + ',' + Math.floor(v.z / CHUNK);
+                let list = groups.get(key);
+                if (!list) { list = []; groups.set(key, list); }
+                list.push(o);
+            });
+        }
+        let merged = 0, removed = 0;
+        for (const [key, list] of groups) {
+            if (list.length < 2) continue;
+            const hasUv = key.split('|')[1].indexOf('uv') !== -1;
+            // split into <=65k vertex batches
+            let batch = [], verts = 0;
+            const flush = () => {
+                if (batch.length < 2) { batch = []; verts = 0; return; }
+                const pos = new Float32Array(verts * 3);
+                const nor = new Float32Array(verts * 3);
+                const uv = hasUv ? new Float32Array(verts * 2) : null;
+                let idxCount = 0;
+                for (const o of batch) idxCount += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+                const index = verts > 65535 ? new Uint32Array(idxCount) : new Uint16Array(idxCount);
+                let vo = 0, io = 0;
+                for (const o of batch) {
+                    const g = o.geometry;
+                    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+                    nm.getNormalMatrix(o.matrixWorld);
+                    const flip = o.matrixWorld.determinant() < 0;
+                    for (let i = 0; i < P.count; i++) {
+                        v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(o.matrixWorld);
+                        pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+                        v.set(N.getX(i), N.getY(i), N.getZ(i)).applyMatrix3(nm).normalize();
+                        nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
+                        if (uv) { uv[(vo + i) * 2] = U.getX(i); uv[(vo + i) * 2 + 1] = U.getY(i); }
+                    }
+                    if (g.index) {
+                        const I = g.index;
+                        for (let i = 0; i < I.count; i += 3) {
+                            const a = I.getX(i) + vo, b = I.getX(i + 1) + vo, c = I.getX(i + 2) + vo;
+                            index[io++] = a; index[io++] = flip ? c : b; index[io++] = flip ? b : c;
+                        }
+                    } else {
+                        for (let i = 0; i < P.count; i += 3) {
+                            index[io++] = vo + i; index[io++] = vo + (flip ? i + 2 : i + 1); index[io++] = vo + (flip ? i + 1 : i + 2);
+                        }
+                    }
+                    vo += P.count;
+                }
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+                geom.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+                if (uv) geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+                geom.setIndex(new THREE.BufferAttribute(index, 1));
+                geom.computeBoundingSphere();
+                geom.computeBoundingBox();
+                const mesh = new THREE.Mesh(geom, batch[0].material);
+                mesh.castShadow = batch[0].castShadow;
+                mesh.receiveShadow = batch[0].receiveShadow;
+                mesh.matrixAutoUpdate = false;
+                mesh.name = 'StaticBatch';
+                this.scene.add(mesh);
+                for (const o of batch) { if (o.parent) o.parent.remove(o); removed++; }
+                merged++;
+                batch = []; verts = 0;
+            };
+            for (const o of list) {
+                const c = o.geometry.attributes.position.count;
+                if (verts + c > 65535 && batch.length) flush();
+                batch.push(o); verts += c;
+            }
+            flush();
+        }
+        console.log(`[WarLand] Static batching: ${removed} meshes -> ${merged} batches (of ${before} candidates).`);
     }
 
     initAirdropPlane() {
@@ -563,7 +675,7 @@ class GameEngine {
             map: wallTex,
             color: 0x38BDF8,
             transparent: true,
-            opacity: 0.42,
+            opacity: 0.3,
             side: THREE.DoubleSide,
             depthWrite: false,
             blending: THREE.AdditiveBlending
@@ -1028,98 +1140,124 @@ class GameEngine {
         // Notify nearby Bots about gunshot sound
         this.botManager.notifyGunshot(this.player.position);
 
-        // Raycasting Ballistics
-        const origin = this.player.position.clone();
-        origin.y += this.player.cameraHeightOffset;
+        this._fireBallistics(weapon);
+    }
 
-        const forward = new THREE.Vector3(
-            -Math.sin(this.player.rotationY),
-            Math.tan(-this.player.pitch),
-            -Math.cos(this.player.rotationY)
-        ).normalize();
+    // Ray vs. vertical character capsule. Returns {t, y} (distance along ray & hit height) or null.
+    _rayCapsule(o, d, feet, radius, maxT, bottom = 0.1, top = 1.78) {
+        // Closest points between ray P(t)=o+d t and segment Q(s)=feet+(0,y,0), y in [bottom, top]
+        const wx = o.x - feet.x, wy = o.y - (feet.y + bottom), wz = o.z - feet.z;
+        const segLen = top - bottom;
+        const b = d.y;               // d . u  (u = +Y)
+        const dd = d.x * wx + d.y * wy + d.z * wz;
+        const e = wy;                // u . w
+        const denom = 1 - b * b;
+        let t, sN;
+        if (denom < 1e-6) { t = 0; sN = e; }
+        else { t = (b * e - dd) / denom; sN = (e - b * dd) / denom; }
+        if (sN < 0) sN = 0; else if (sN > segLen) sN = segLen;
+        t = d.x * (feet.x - o.x) + d.y * (feet.y + bottom + sN - o.y) + d.z * (feet.z - o.z);
+        if (t < 0 || t > maxT) return null;
+        const px = o.x + d.x * t - feet.x;
+        const py = o.y + d.y * t - (feet.y + bottom + sN);
+        const pz = o.z + d.z * t - feet.z;
+        const r = (sN > segLen - 0.32) ? radius * 0.75 : radius; // slimmer head
+        if (px * px + py * py + pz * pz > r * r) return null;
+        return { t, y: feet.y + bottom + sN };
+    }
 
-        // Apply weapon spread jitter
-        forward.x += (Math.random() - 0.5) * weapon.spread;
-        forward.y += (Math.random() - 0.5) * weapon.spread;
-        forward.z += (Math.random() - 0.5) * weapon.spread;
-        forward.normalize();
-
-        // 1. Line-of-sight raycast against Building Walls
-        let closestWallDist = Infinity;
-        if (this.map && this.map.colliders) {
-            for (const col of this.map.colliders) {
-                if (!col.isObstacle) continue;
-                const d = this.rayIntersectsAABB(origin, forward, col.min, col.max, weapon.range);
-                if (d !== null && d > 0.35 && d < closestWallDist) {
-                    closestWallDist = d;
-                }
-            }
-        }
-
-        // 2. Line-of-sight raycast against Gloo Walls
-        let closestGlooDist = Infinity;
-        let hitGloo = null;
-        for (const gw of this.glooWalls) {
-            if (gw.isDestroyed || !gw.collider) continue;
-            const d = this.rayIntersectsAABB(origin, forward, gw.collider.min, gw.collider.max, weapon.range);
-            if (d !== null && d > 0.35 && d < closestGlooDist) {
-                closestGlooDist = d;
-                hitGloo = gw;
-            }
-        }
-
-        const earliestBlockDist = Math.min(closestWallDist, closestGlooDist);
-
-        let hitBot = null;
-        let hitBotDist = Infinity;
-        let isHeadshot = false;
-
-        // Check hits against living bots
+    // Where the crosshair (screen centre) is pointing in the world
+    _computeAimPoint(range, out) {
+        const cam = this.camera;
+        if (!this._aimDir) { this._aimDir = new THREE.Vector3(); this._aimOrig = new THREE.Vector3(); }
+        cam.getWorldDirection(this._aimDir);
+        // start the camera ray just in front of the player so walls behind us never block aiming
+        const toPlayer = this._tmpV1 || (this._tmpV1 = new THREE.Vector3());
+        toPlayer.copy(this.player.position).sub(cam.position);
+        const skip = Math.max(0.2, toPlayer.dot(this._aimDir) - 0.3);
+        this._aimOrig.copy(cam.position).addScaledVector(this._aimDir, skip);
+        let best = range;
+        const hit = this.map.raycast(this._aimOrig, this._aimDir, range);
+        if (hit) best = hit.dist;
         for (const bot of this.botManager.bots) {
             if (!bot.isAlive || bot.inPlane || bot.isSkydiving) continue;
-            const dist = origin.distanceTo(bot.position);
-            if (dist > weapon.range || dist > earliestBlockDist) continue; // Blocked by wall or Gloo Wall!
+            const h = this._rayCapsule(this._aimOrig, this._aimDir, bot.position, 0.5, best);
+            if (h && h.t < best) best = h.t;
+        }
+        return out.copy(this._aimOrig).addScaledVector(this._aimDir, best);
+    }
 
-            const toBot = new THREE.Vector3().subVectors(bot.position, origin);
-            const projection = toBot.dot(forward);
+    _fireBallistics(weapon) {
+        const p = this.player;
+        const origin = new THREE.Vector3(p.position.x, p.position.y + Math.max(0.45, p.cameraHeightOffset - 0.12), p.position.z);
+        const aimPoint = this._computeAimPoint(weapon.range, new THREE.Vector3());
+        const baseDir = new THREE.Vector3().subVectors(aimPoint, origin);
+        if (baseDir.lengthSq() < 1e-6) this.camera.getWorldDirection(baseDir);
+        baseDir.normalize();
 
-            if (projection > 0 && projection < earliestBlockDist) {
-                const closestPoint = origin.clone().addScaledVector(forward, projection);
-                const perpDist = closestPoint.distanceTo(bot.position);
+        // Spread: tighter when aiming / crouching, wider while running or airborne
+        const moving = Math.hypot(p.velocity.x, p.velocity.z) > 1.0;
+        let spreadMul = 1.0;
+        if (this.hud.isAiming) spreadMul *= 0.4;
+        if (p.posture === 'CROUCH') spreadMul *= 0.75;
+        if (p.posture === 'PRONE') spreadMul *= 0.55;
+        if (moving) spreadMul *= 1.6;
+        if (!p.isGrounded) spreadMul *= 2.2;
+        const spread = (weapon.spread || 0) * spreadMul;
 
-                // Hit detection cylinder around bot (0.75m radius, 2.0m height)
-                if (perpDist < 0.75 && closestPoint.y >= bot.position.y && closestPoint.y <= bot.position.y + 2.0) {
-                    if (projection < hitBotDist) {
-                        hitBotDist = projection;
-                        hitBot = bot;
-                        isHeadshot = closestPoint.y > bot.position.y + 1.5;
-                    }
+        const pellets = Math.max(1, weapon.pellets || 1);
+        const damagedBots = new Map();
+        let tracerBudget = pellets > 1 ? 3 : 1;
+        for (let k = 0; k < pellets; k++) {
+            const dir = baseDir.clone();
+            if (spread > 0) {
+                dir.x += (Math.random() - 0.5) * spread * 2;
+                dir.y += (Math.random() - 0.5) * spread * 2;
+                dir.z += (Math.random() - 0.5) * spread * 2;
+                dir.normalize();
+            }
+            const wallHit = this.map.raycast(origin, dir, weapon.range);
+            let blockDist = wallHit ? wallHit.dist : weapon.range;
+
+            let hitBot = null, hitT = blockDist, hitY = 0;
+            for (const bot of this.botManager.bots) {
+                if (!bot.isAlive || bot.inPlane || bot.isSkydiving) continue;
+                const h = this._rayCapsule(origin, dir, bot.position, 0.48, hitT);
+                if (h && h.t < hitT) { hitT = h.t; hitBot = bot; hitY = h.y; }
+            }
+
+            const end = origin.clone().addScaledVector(dir, hitBot ? hitT : blockDist);
+            if (hitBot) {
+                const isHeadshot = (hitY - hitBot.position.y) > 1.48;
+                // damage falloff beyond 60% of the weapon's range
+                const falloff = hitT > weapon.range * 0.6 ? Math.max(0.55, 1 - (hitT - weapon.range * 0.6) / (weapon.range * 0.8)) : 1;
+                const dmg = (isHeadshot ? weapon.damage * weapon.headshotMultiplier : weapon.damage) * falloff;
+                const prev = damagedBots.get(hitBot) || { dmg: 0, head: false };
+                prev.dmg += dmg; prev.head = prev.head || isHeadshot;
+                damagedBots.set(hitBot, prev);
+                this.spawnImpactSparks(end, isHeadshot ? 0xEF4444 : 0xF87171);
+            } else if (wallHit && wallHit.dist <= weapon.range) {
+                const col = wallHit.collider;
+                if (col && col.gloo && !col.gloo.isDestroyed) {
+                    col.gloo.takeDamage(weapon.damage);
+                    this.spawnImpactSparks(end, 0x38BDF8);
+                } else {
+                    this.spawnImpactSparks(end, 0x94A3B8);
                 }
+            }
+            if (tracerBudget-- > 0) {
+                this.spawnBulletTracer(origin, end, hitBot ? 0xFDE047 : (weapon.colorHex || 0xFDE047));
             }
         }
 
-        if (hitBot) {
-            // Hit enemy bot!
-            const dmg = isHeadshot ? weapon.damage * weapon.headshotMultiplier : weapon.damage;
-            hitBot.takeDamage(dmg, window.playerIgn || "You", weapon.id);
-            this.spawnBulletTracer(origin, hitBot.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xFDE047);
-        } else if (closestGlooDist < closestWallDist && closestGlooDist <= weapon.range) {
-            // Hit Gloo Wall! Bullet is absorbed, Gloo Wall takes damage!
-            const hitPos = origin.clone().addScaledVector(forward, closestGlooDist);
-            this.spawnBulletTracer(origin, hitPos, 0x06B6D4);
-            this.spawnImpactSparks(hitPos, 0x38BDF8);
-            if (hitGloo) {
-                hitGloo.takeDamage(weapon.damage);
+        for (const [bot, info] of damagedBots) {
+            bot.takeDamage(info.dmg, window.playerIgn || "You", weapon.id);
+            if (this.hud && typeof this.hud.showHitMarker === 'function') {
+                try { this.hud.showHitMarker(info.head, !bot.isAlive); } catch (_) {}
             }
-        } else if (closestWallDist <= weapon.range) {
-            // Hit building wall! Bullet cannot pass through!
-            const hitPos = origin.clone().addScaledVector(forward, closestWallDist);
-            this.spawnBulletTracer(origin, hitPos, 0xF59E0B);
-            this.spawnImpactSparks(hitPos, 0x94A3B8);
-        } else {
-            // Open air / long range
-            const endPoint = origin.clone().addScaledVector(forward, weapon.range);
-            this.spawnBulletTracer(origin, endPoint, 0xFDE047);
+            if (window.soundEngine && typeof window.soundEngine.playHitMarker === 'function') {
+                try { window.soundEngine.playHitMarker(info.head); } catch (_) {}
+            }
         }
     }
 
@@ -1586,21 +1724,25 @@ class GameEngine {
     }
 
     animate() {
-        requestAnimationFrame(() => this.animate());
+        if (!this._boundAnimate) this._boundAnimate = () => this.animate();
+        requestAnimationFrame(this._boundAnimate);
         try {
             const rawDt = this.clock.getDelta();
             const dt = Math.min(rawDt, 0.05);
 
-            // Adaptive mobile resolution guard: if GPU frames stay >40ms, gently trim pixelRatio to 0.85 for buttery FPS
-            if (this.isMobileWebView && this._currentPixelRatio > 0.85) {
-                if (rawDt > 0.042) {
-                    this._slowFrameCount = (this._slowFrameCount || 0) + 1;
-                    if (this._slowFrameCount > 24) {
-                        this._currentPixelRatio = 0.85;
-                        this.renderer.setPixelRatio(0.85);
-                    }
-                } else if (this._slowFrameCount > 0) {
-                    this._slowFrameCount--;
+            // Adaptive resolution (all devices): keeps frame time stable by trading pixels, with hysteresis
+            this._frameEma = this._frameEma ? this._frameEma * 0.92 + Math.min(rawDt, 0.1) * 0.08 : rawDt;
+            this._prAccum = (this._prAccum || 0) + rawDt;
+            if (this._prAccum > 1.5 && !document.hidden) {
+                this._prAccum = 0;
+                const maxPr = this._maxPixelRatio || 1;
+                const minPr = this.isMobileWebView ? 0.6 : 0.75;
+                let pr = this._currentPixelRatio;
+                if (this._frameEma > 1 / 44 && pr > minPr) pr = Math.max(minPr, pr - 0.1);
+                else if (this._frameEma < 1 / 57 && pr < maxPr) pr = Math.min(maxPr, pr + 0.05);
+                if (Math.abs(pr - this._currentPixelRatio) > 0.001) {
+                    this._currentPixelRatio = pr;
+                    this.renderer.setPixelRatio(pr);
                 }
             }
 
@@ -1708,19 +1850,25 @@ class GameEngine {
             const g = this.activeGrenades[i];
             g.update(dt, this.map.colliders, (pos, radius, damage) => {
                 // Radial damage to bots
+                const blastEye = new THREE.Vector3(pos.x, pos.y + 0.3, pos.z);
+                const chest = new THREE.Vector3();
+                const cover = (p) => {
+                    chest.set(p.x, p.y + 1.1, p.z);
+                    return this.map.hasLineOfSight(blastEye, chest) ? 1.0 : 0.2; // walls absorb most of the blast
+                };
                 for (const bot of this.botManager.bots) {
-                    if (!bot.isAlive) continue;
+                    if (!bot.isAlive || bot.inPlane) continue;
                     const dist = bot.position.distanceTo(pos);
                     if (dist < radius) {
                         const falloff = 1 - (dist / radius);
-                        bot.takeDamage(damage * falloff, window.playerIgn || "You", 'GRENADE');
+                        bot.takeDamage(damage * falloff * cover(bot.position), window.playerIgn || "You", 'GRENADE');
                     }
                 }
                 // Damage to player if in blast radius
                 const pDist = this.player.position.distanceTo(pos);
-                if (pDist < radius) {
+                if (pDist < radius && !this.player.inPlane) {
                     const falloff = 1 - (pDist / radius);
-                    this.player.takeDamage(damage * falloff);
+                    this.player.takeDamage(damage * falloff * cover(this.player.position));
                 }
             });
             if (g.exploded) {

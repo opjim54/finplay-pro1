@@ -90,9 +90,25 @@ class CarRacingAndSessionTest {
         val gunItems = PlayArmoryCatalog.items.filter { it.category == ArmoryItemCategory.CAR_GUN }
         val launcherItems = PlayArmoryCatalog.items.filter { it.category == ArmoryItemCategory.CAR_LAUNCHER }
         val bodyItems = PlayArmoryCatalog.items.filter { it.category == ArmoryItemCategory.CAR_BODY }
-        assertTrue(bodyItems.size >= 3)
+        assertEquals(13, bodyItems.size)
+        assertTrue(bodyItems.all { it.priceGameCoins <= 85.0 })
         assertTrue(gunItems.size >= 2)
         assertTrue(launcherItems.size >= 2)
+    }
+
+    @Test
+    fun carRacingModels_all13BlenderGlbsAndCombatPhysicsHooksExist() {
+        val assets = ApplicationProvider.getApplicationContext<Context>().assets
+        val modelFiles = assets.list("carracing/models")?.toSet() ?: emptySet()
+        PlayArmoryCatalog.CAR_BODY_IDS.forEach { bodyId ->
+            assertTrue("Missing GLB for $bodyId", modelFiles.contains("$bodyId.glb"))
+        }
+
+        val engineJs = assets.open("carracing/js/racing_engine.js").bufferedReader().use { it.readText() }
+        assertTrue(engineJs.contains("applyWeaponRigPose"))
+        assertTrue(engineJs.contains("spawnCrashDebris"))
+        assertTrue(engineJs.contains("roadCurvatureX"))
+        assertTrue(engineJs.contains("refreshGarageTurntable"))
     }
 
     @Test

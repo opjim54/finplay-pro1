@@ -404,17 +404,65 @@ class ActiveGrenade {
     update(dt, colliders, onExplode) {
         if (this.exploded) return;
         this.fuseTimer -= dt;
+        const map = window.gameEngine && window.gameEngine.map;
 
-        // Apply Gravity
-        this.velocity.y -= 19.6 * dt;
-        this.position.addScaledVector(this.velocity, dt);
-
-        // Ground / Obstacle bounce
-        if (this.position.y <= 0.25) {
-            this.position.y = 0.25;
-            this.velocity.y = -this.velocity.y * 0.45;
-            this.velocity.x *= 0.75;
-            this.velocity.z *= 0.75;
+        // Sub-stepped ballistic flight with wall / floor / roof bounces
+        const steps = Math.max(1, Math.ceil(this.velocity.length() * dt / 0.3));
+        const h = dt / steps;
+        const R = 0.2;
+        if (!this._dir) { this._dir = new THREE.Vector3(); this._prev = new THREE.Vector3(); }
+        for (let i = 0; i < steps; i++) {
+            this.velocity.y -= 19.6 * h;
+            this._prev.copy(this.position);
+            const len = this.velocity.length() * h;
+            if (map && typeof map.raycast === 'function' && len > 1e-5) {
+                this._dir.copy(this.velocity).normalize();
+                const hit = map.raycast(this._prev, this._dir, len + R, { allSolids: true });
+                if (hit && hit.collider !== 'ground') {
+                    // Determine the hit face normal from where we hit the box
+                    const p = hit.point;
+                    const c = hit.collider;
+                    let nx = 0, ny = 0, nz = 0;
+                    if (c.min && c.max && !c.obb) {
+                        const dxl = Math.abs(p.x - c.min.x), dxr = Math.abs(p.x - c.max.x);
+                        const dyb = Math.abs(p.y - c.min.y), dyt = Math.abs(p.y - c.max.y);
+                        const dzb = Math.abs(p.z - c.min.z), dzf = Math.abs(p.z - c.max.z);
+                        const m = Math.min(dxl, dxr, dyb, dyt, dzb, dzf);
+                        if (m === dxl) nx = -1; else if (m === dxr) nx = 1;
+                        else if (m === dyb) ny = -1; else if (m === dyt) ny = 1;
+                        else if (m === dzb) nz = -1; else nz = 1;
+                    } else if (c.obb) {
+                        nx = -this._dir.x; nz = -this._dir.z;
+                        const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+                    } else { // cylinder rock
+                        nx = p.x - c.x; nz = p.z - c.z;
+                        const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+                    }
+                    const vn = this.velocity.x * nx + this.velocity.y * ny + this.velocity.z * nz;
+                    if (vn < 0) {
+                        this.velocity.x -= 1.55 * vn * nx;
+                        this.velocity.y -= 1.55 * vn * ny;
+                        this.velocity.z -= 1.55 * vn * nz;
+                        this.velocity.multiplyScalar(0.7);
+                        if (window.soundEngine && typeof window.soundEngine.playGrenadeBounce === 'function' && Math.abs(vn) > 3) {
+                            try { window.soundEngine.playGrenadeBounce(); } catch (_) {}
+                        }
+                    }
+                    this.position.copy(p).addScaledVector(this._dir, -R * 0.6);
+                    continue;
+                }
+            }
+            this.position.addScaledVector(this.velocity, h);
+            // Floors, roofs, ramps and terrain
+            const g = map && typeof map.probeGround === 'function'
+                ? map.probeGround(this.position.x, this.position.z, this._prev.y, 0.05)
+                : 0;
+            if (this.position.y - R <= g && this.velocity.y < 0) {
+                this.position.y = g + R;
+                this.velocity.y = Math.abs(this.velocity.y) > 2.0 ? -this.velocity.y * 0.38 : 0;
+                this.velocity.x *= 0.72;
+                this.velocity.z *= 0.72;
+            }
         }
 
         this.mesh.position.copy(this.position);
@@ -834,16 +882,19 @@ class GlooWallInstance {
         this.mesh = mesh;
         this.scene.add(this.mesh);
 
-        // Register solid physical obstacle collider
-        this.collider = {
-            min: new THREE.Vector3(pos.x - 2.4, pos.y, pos.z - 1.2),
-            max: new THREE.Vector3(pos.x + 2.4, pos.y + 2.8, pos.z + 1.2),
-            isStairs: false,
-            topY: pos.y + 2.8
-        };
-
-        if (window.gameEngine && window.gameEngine.map) {
-            window.gameEngine.map.colliders.push(this.collider);
+        // Register a solid ORIENTED collider (matches the wall's facing; blocks movement, bullets & grenades)
+        const map = window.gameEngine && window.gameEngine.map;
+        if (map && typeof map.addDynamicBoxCollider === 'function') {
+            this.collider = map.addDynamicBoxCollider(pos, 2.5, 0.45, pos.y, pos.y + 2.7, rotY, { gloo: this });
+        } else {
+            this.collider = {
+                min: new THREE.Vector3(pos.x - 2.4, pos.y, pos.z - 1.2),
+                max: new THREE.Vector3(pos.x + 2.4, pos.y + 2.8, pos.z + 1.2),
+                isStairs: false,
+                topY: pos.y + 2.8,
+                gloo: this
+            };
+            if (map) map.colliders.push(this.collider);
         }
     }
 
@@ -880,10 +931,13 @@ class GlooWallInstance {
         this.scene.remove(this.mesh);
         if (window.gameEngine) {
             window.gameEngine.spawnExplosionEffect(this.position.clone().add(new THREE.Vector3(0, 1.4, 0)));
-            if (this.map || window.gameEngine.map) {
-                const map = window.gameEngine.map;
-                const idx = map.colliders.indexOf(this.collider);
-                if (idx !== -1) map.colliders.splice(idx, 1);
+            const map = window.gameEngine.map;
+            if (map) {
+                if (typeof map.removeCollider === 'function') map.removeCollider(this.collider);
+                else {
+                    const idx = map.colliders.indexOf(this.collider);
+                    if (idx !== -1) map.colliders.splice(idx, 1);
+                }
             }
         }
     }

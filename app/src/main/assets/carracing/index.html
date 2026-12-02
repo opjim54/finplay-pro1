@@ -6,13 +6,14 @@
   <title>Apex Fury 3D — 6-Player Highway Combat Racing</title>
   <link rel="stylesheet" href="css/racing.css" />
   <script src="https://appassets.androidplatform.net/assets/warland/js/three.min.js"></script>
-  <script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"></script>
+  <script src="https://appassets.androidplatform.net/assets/warland/js/GLTFLoader.js"></script>
+  <script async src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"></script>
 </head>
 <body>
-  <!-- 3D WebGL Highway Canvas -->
+  <!-- 3D WebGL Highway & Garage Showroom Canvas -->
   <canvas id="race-webgl-canvas"></canvas>
 
-  <!-- 1. PIT GARAGE & TRACK SETUP LOBBY -->
+  <!-- 1. PIT GARAGE & 3D VEHICLE SHOWROOM LOBBY -->
   <div id="garage-lobby">
     <div class="garage-topbar">
       <div class="brand-wrap">
@@ -44,32 +45,65 @@
     </div>
 
     <div class="garage-main">
-      <!-- Left Card: Garage Loadout + Durability & Coin Repair -->
-      <div class="garage-card">
+      <!-- Left Panel: Affordable Car/Truck Showroom, Guns & Rocket Launchers -->
+      <div class="garage-card showroom-card">
         <div class="card-title">
-          <span>🏎️ Garage Loadout &amp; Armory</span>
-          <button class="pill-btn pill-gold" onclick="CarRacingEngine.openShop();">🛒 Game Shop</button>
+          <span>🏎️ Garage Dealership (Low Prices)</span>
+          <button class="pill-btn pill-gold pill-xs" onclick="CarRacingEngine.openShop();">🛒 Full Shop</button>
+        </div>
+
+        <div class="garage-tabs">
+          <button id="gtab-cars" class="garage-tab active" onclick="CarRacingEngine.setGarageTab('CARS', this);">🚗 Cars &amp; Trucks (13)</button>
+          <button id="gtab-guns" class="garage-tab" onclick="CarRacingEngine.setGarageTab('GUNS', this);">🔫 Guns</button>
+          <button id="gtab-launchers" class="garage-tab" onclick="CarRacingEngine.setGarageTab('LAUNCHERS', this);">🚀 Launchers</button>
+        </div>
+
+        <div id="garage-catalog-list" class="garage-catalog-list"></div>
+      </div>
+
+      <!-- Center Transparent Stage: Live 3D Rotating Vehicle + Weapon Mod Preview Controls -->
+      <div class="garage-stage-col">
+        <div class="stage-badge-top">
+          <span id="stage-vehicle-title" class="stage-title-text">Interceptor GT</span>
+          <span id="stage-vehicle-stats" class="stage-stats-text">286 KM/H • 1520 KG</span>
+        </div>
+
+        <div class="stage-preview-controls">
+          <button id="btn-preview-gun" class="stage-mod-btn" onclick="CarRacingEngine.toggleGarageWeaponPreview('GUN');">
+            🔫 Deploy Gun Mod
+          </button>
+          <button id="btn-preview-launcher" class="stage-mod-btn" onclick="CarRacingEngine.toggleGarageWeaponPreview('LAUNCHER');">
+            🚀 Deploy Launcher Mod
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Panel: Loadout, Hull Durability, Track Distance & Race Launch -->
+      <div class="garage-card setup-card">
+        <div class="card-title">
+          <span>🛣️ Loadout &amp; Highway Track</span>
+          <span style="color:#38bdf8;">4 LIVE CAMS</span>
         </div>
 
         <div class="loadout-grid">
           <div class="loadout-slot">
-            <span class="slot-k">Car Chassis</span>
-            <span id="slot-car-body" class="slot-v">Interceptor V8</span>
+            <span class="slot-k">Vehicle</span>
+            <span id="slot-car-body" class="slot-v">Interceptor GT</span>
           </div>
           <div class="loadout-slot">
             <span class="slot-k">Mounted Gun</span>
-            <span id="slot-car-gun" class="slot-v">No Gun (Shop)</span>
+            <span id="slot-car-gun" class="slot-v">Tactical MG</span>
           </div>
           <div class="loadout-slot">
-            <span class="slot-k">Rocket Launcher</span>
-            <span id="slot-car-launcher" class="slot-v">No Launcher (Shop)</span>
+            <span class="slot-k">Launcher</span>
+            <span id="slot-car-launcher" class="slot-v">Tactical Pod</span>
           </div>
         </div>
 
         <div class="hp-panel">
           <div style="flex:1;">
             <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;">
-              <span>🔧 Vehicle Hull Durability</span>
+              <span>🔧 Hull Durability</span>
               <span id="slot-hp-text" style="color:#4ade80;">100% HP</span>
             </div>
             <div class="hp-bar-outer">
@@ -81,34 +115,21 @@
           </button>
         </div>
 
-        <div style="font-size:11px;color:#94a3b8;line-height:1.45;">
-          • Equip Cars, Vulcan/Plasma Guns &amp; Viper/Hellfire Rocket Launchers from <b>Game Shop</b>.<br />
-          • Crash damage lowers car HP. Spend <b>Game Coins</b> to repair your car after crashes!
-        </div>
-      </div>
-
-      <!-- Right Card: Highway Track Distance, AI Level & Race Start -->
-      <div class="garage-card">
-        <div class="card-title">
-          <span>🛣️ Winding Highway Track &amp; Mode</span>
-          <span style="color:#38bdf8;">4 LIVE CAMS</span>
-        </div>
-
         <div>
-          <div class="slot-k" style="margin-bottom:5px;">Select Race Distance</div>
+          <div class="slot-k" style="margin-bottom:4px;">Select Highway Track Distance</div>
           <div class="selector-row">
-            <button class="sel-chip dist-chip active" onclick="CarRacingEngine.selectDistance(2, this);">2 KM Sprint</button>
-            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(5, this);">5 KM Highway</button>
-            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(10, this);">10 KM Endurance</button>
+            <button class="sel-chip dist-chip active" onclick="CarRacingEngine.selectDistance(2, this);">2 KM</button>
+            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(5, this);">5 KM</button>
+            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(10, this);">10 KM</button>
           </div>
         </div>
 
         <div>
-          <div class="slot-k" style="margin-bottom:5px;">Rival AI Difficulty (6 Cars Grid)</div>
+          <div class="slot-k" style="margin-bottom:4px;">Rival AI Difficulty (6-Racer Pack)</div>
           <div class="selector-row">
-            <button class="sel-chip diff-chip active" onclick="CarRacingEngine.selectDifficulty(45, this);">Casual AI</button>
-            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(65, this);">Pro AI</button>
-            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(90, this);">Apex Legend</button>
+            <button class="sel-chip diff-chip active" onclick="CarRacingEngine.selectDifficulty(45, this);">Casual</button>
+            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(65, this);">Pro</button>
+            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(90, this);">Legend</button>
           </div>
         </div>
 
@@ -117,7 +138,7 @@
             🏁 START 3D RACE
           </button>
           <button class="btn-race-secondary" onclick="if(window.AndroidRacing) window.AndroidRacing.openBluetoothSheet();">
-            📶 6P BT SQUAD
+            📶 6P BT
           </button>
         </div>
       </div>
@@ -266,5 +287,13 @@
   <script src="js/racing_bridge.js"></script>
   <script src="js/nitro_particles.js"></script>
   <script src="js/racing_engine.js"></script>
+  <script>
+    // Stand-alone / browser fallback: the Android host normally boots the engine after page load.
+    setTimeout(function () {
+      if (!window.__racingBooted && !window.AndroidRacing && window.CarRacingEngine) {
+        window.CarRacingEngine.init({ playerId: 'local', playerName: 'Racer', mode: 'SOLO', botAccuracy: 70, soundOn: true, gameCoins: 250 });
+      }
+    }, 1200);
+  </script>
 </body>
 </html>

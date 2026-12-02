@@ -554,7 +554,8 @@ class PlayerController {
 
         this.hp = Math.max(0, this.hp - actualDamage);
         this.addCameraTrauma(isHeadshot ? 0.35 : 0.16);
-        if (window.soundEngine) window.soundEngine.playHitMarker(isHeadshot);
+        if (window.hud && typeof window.hud.flashDamage === 'function') window.hud.flashDamage();
+        if (window.hud && typeof window.hud.updateHealthUi === 'function') window.hud.updateHealthUi();
 
         if (this.hp <= 0) {
             this.isAlive = false;
@@ -656,10 +657,17 @@ class PlayerController {
         }
         // Cancel slide on jump
         if (this.isSliding) this.endSlide();
-        if (this.isGrounded && this.posture !== 'PRONE') {
-            this.velocity.y = 8.5;
+        const canJump = (this.isGrounded || (this.coyoteTimer || 0) > 0) && !this.isSwimming;
+        if (canJump && this.posture !== 'PRONE') {
+            this.velocity.y = 8.6;
             this.isGrounded = false;
+            this.wasGrounded = false;
+            this.coyoteTimer = 0;
+            this.jumpBufferTimer = 0;
             if (this.posture === 'CROUCH') this.posture = 'STAND';
+            if (window.soundEngine && typeof window.soundEngine.playJump === 'function') window.soundEngine.playJump();
+        } else if (!this.isGrounded && !this.isSwimming) {
+            this.jumpBufferTimer = 0.15;
         }
     }
 
@@ -849,9 +857,15 @@ class PlayerController {
             const targetVy = this.isParachuteOpen ? this.parachuteGlideSpeed : this.skydiveSpeed;
             this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetVy, dt * 5.0);
 
-            this.position.x += this.velocity.x * dt;
-            this.position.y += this.velocity.y * dt;
-            this.position.z += this.velocity.z * dt;
+            if (!this._skyPrev) { this._skyPrev = new THREE.Vector3(); this._skyNext = new THREE.Vector3(); this._skyOut = new THREE.Vector3(); }
+            this._skyPrev.copy(this.position);
+            this._skyNext.set(
+                this.position.x + this.velocity.x * dt,
+                this.position.y + this.velocity.y * dt,
+                this.position.z + this.velocity.z * dt
+            );
+            const skyCol = this.map.resolveCollision(this._skyPrev, this._skyNext, 0.42, 1.8, { out: this._skyOut, stepUp: 0.2 });
+            this.position.copy(skyCol.position);
 
             // Smooth heading towards camera or steering direction
             this.characterYaw = this.rotationY;
@@ -874,11 +888,12 @@ class PlayerController {
                 this.animateLimbs(dt, false, false, false, activeWeapon);
             }
 
-            // Ground touchdown check
-            const colResult = this.map.resolveCollision(this.position, this.position, 0.45, 1.8);
-            if (this.position.y <= colResult.groundY + 0.1) {
-                this.position.y = colResult.groundY;
+            // Ground touchdown check (probed from previous altitude so rooftops are never skipped)
+            if (this.position.y <= skyCol.groundY + 0.1) {
+                this.position.y = skyCol.groundY;
                 this.landOnGround();
+                this.wasGrounded = true;
+                this.coyoteTimer = 0.12;
             }
 
             this.updateCamera(dt, isAiming, activeWeapon);
@@ -963,44 +978,65 @@ class PlayerController {
             this.characterYaw += angleDiff * Math.min(1.0, dt * turnRate);
         }
 
-        // Gravity (only on dry land)
+        // Gravity (only on dry land) with terminal velocity clamp
         if (!this.isSwimming) {
             this.velocity.y -= 25.0 * dt;
+            if (this.velocity.y < -55) this.velocity.y = -55;
         }
 
-        // Map Collision (reuse scratch vector for zero GC pauses)
+        // Swept capsule collision (sub-stepped, slides along walls, oriented Gloo Walls, rocks)
         if (!this._tmpNextPos) this._tmpNextPos = new THREE.Vector3();
+        if (!this._tmpResolved) this._tmpResolved = new THREE.Vector3();
         const nextPos = this._tmpNextPos.set(
             this.position.x + this.velocity.x * dt,
             this.position.y + this.velocity.y * dt,
             this.position.z + this.velocity.z * dt
         );
 
-        const colResult = this.map.resolveCollision(this.position, nextPos, 0.45, 1.8);
+        const colResult = this.map.resolveCollision(this.position, nextPos, 0.42, 1.8, {
+            out: this._tmpResolved,
+            stepUp: this.isGrounded ? 0.55 : 0.32
+        });
         this.position.copy(colResult.position);
 
-        // Ceiling collision prevention when jumping inside buildings
-        if (colResult.ceilingY && (this.position.y + 1.8) >= colResult.ceilingY) {
+        // Head bump against slabs / lintels while jumping
+        if (colResult.ceilingY < 900 && (this.position.y + 1.8) >= colResult.ceilingY && this.velocity.y > 0) {
             this.position.y = colResult.ceilingY - 1.82;
-            if (this.velocity.y > 0) this.velocity.y = 0;
+            this.velocity.y = 0;
         }
 
         if (!this.isSwimming) {
-            if (this.position.y <= colResult.groundY) {
+            const g = colResult.groundY;
+            const falling = this.velocity.y <= 0;
+            if (this.position.y <= g) {
                 if (!this.wasGrounded && this.lastAirVelY < -9.5) {
                     if (window.soundEngine) window.soundEngine.playLandingThud();
                     if (this.hasAnimatedRig() && !this.isSliding && this.lastAirVelY < -12.0) {
                         window.animationSystem.triggerAction(this.blenderModel, 'LAND', null, 240);
                     }
+                    if (this.lastAirVelY < -16) this.addCameraTrauma(Math.min(0.35, (-this.lastAirVelY - 16) * 0.03 + 0.1));
                 }
-                this.position.y = colResult.groundY;
+                this.position.y = g;
                 this.velocity.y = 0;
                 this.isGrounded = true;
                 this.lastAirVelY = 0;
+                this.coyoteTimer = 0.12;
+            } else if (this.wasGrounded && falling && (this.position.y - g) < 0.6) {
+                // Ground snapping: glide smoothly down stairs, ramps & curbs instead of hopping
+                this.position.y = g;
+                this.velocity.y = 0;
+                this.isGrounded = true;
+                this.coyoteTimer = 0.12;
             } else {
                 this.isGrounded = false;
                 this.lastAirVelY = this.velocity.y;
+                this.coyoteTimer = Math.max(0, (this.coyoteTimer || 0) - dt);
             }
+        }
+        // Buffered jump (pressed slightly before landing)
+        if (this.jumpBufferTimer > 0) {
+            this.jumpBufferTimer -= dt;
+            if (this.isGrounded) { this.jumpBufferTimer = 0; this.jump(); }
         }
         this.wasGrounded = this.isGrounded;
 
@@ -1589,10 +1625,43 @@ class PlayerController {
         const shoulderOffset = (this.isSkydiving || this.isSwimming ? 0 : 0.52 * (1.0 - this.adsWeight * 0.85));
         S.shoulderVec.set(shoulderOffset, 0, 0).applyAxisAngle(S.yAxis, this.rotationY);
 
-        const camX = this.position.x + Math.sin(this.rotationY) * horizDist + S.shoulderVec.x;
-        const camZ = this.position.z + Math.cos(this.rotationY) * horizDist + S.shoulderVec.z;
+        let camX = this.position.x + Math.sin(this.rotationY) * horizDist + S.shoulderVec.x;
+        let camZ = this.position.z + Math.cos(this.rotationY) * horizDist + S.shoulderVec.z;
+        let camYc = camY;
 
-        this.camera.position.set(camX + shakeX, Math.max(0.3, camY + shakeY), camZ + shakeZ);
+        // Camera collision: pull the boom in when a wall / ceiling is between the character and the camera
+        if (this.map && typeof this.map.raycast === 'function' && !this.inPlane) {
+            if (!S.pivot) { S.pivot = new THREE.Vector3(); S.boom = new THREE.Vector3(); }
+            S.pivot.set(this.position.x + S.shoulderVec.x * 0.5, this.position.y + this.cameraHeightOffset, this.position.z + S.shoulderVec.z * 0.5);
+            S.boom.set(camX - S.pivot.x, camYc - S.pivot.y, camZ - S.pivot.z);
+            const boomLen = S.boom.length();
+            if (boomLen > 0.05) {
+                S.boom.multiplyScalar(1 / boomLen);
+                const hit = this.map.raycast(S.pivot, S.boom, boomLen + 0.3, { allSolids: true });
+                let allowed = boomLen;
+                if (hit && hit.collider !== 'ground') allowed = Math.max(0.35, hit.dist - 0.3);
+                // smooth: snap in fast, ease back out slowly
+                if (this._boomLen === undefined) this._boomLen = allowed;
+                this._boomLen = allowed < this._boomLen ? allowed : THREE.MathUtils.lerp(this._boomLen, allowed, Math.min(1, dt * 4));
+                const L = Math.min(this._boomLen, boomLen);
+                camX = S.pivot.x + S.boom.x * L;
+                camYc = S.pivot.y + S.boom.y * L;
+                camZ = S.pivot.z + S.boom.z * L;
+                // hide own character when the camera is jammed against it
+                if (this.blenderModel) this.blenderModel.visible = L > 0.6 || this.isSkydiving;
+            }
+        }
+
+        this.camera.position.set(camX + shakeX, Math.max(0.3, camYc + shakeY), camZ + shakeZ);
+
+        // Field of view: ADS punch-in and real sniper scope zoom
+        let targetFov = 65;
+        if (isAiming) targetFov = (activeWeapon && activeWeapon.hasScope) ? (activeWeapon.scopeZoomFov || 20) * 1.4 : 52;
+        else if (this.isSprinting && Math.hypot(this.velocity.x, this.velocity.z) > 9) targetFov = 70;
+        if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+            this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
+            this.camera.updateProjectionMatrix();
+        }
 
         const targetDistAhead = 25.0;
         S.lookTarget.set(
@@ -1605,27 +1674,26 @@ class PlayerController {
         // Fast Aim-Raycast for Dynamic Tactical Crosshair (Turns RED when hovering over enemy bot!)
         if (window.gameEngine && window.gameEngine.botManager && window.hud) {
             let targetLocked = false;
-            S.camForward.set(
-                -Math.sin(this.rotationY),
-                Math.tan(-this.pitch),
-                -Math.cos(this.rotationY)
-            ).normalize();
-
+            this.camera.getWorldDirection(S.camForward);
             const origin = this.camera.position;
-            const maxLockDist = (activeWeapon && activeWeapon.range) ? Math.min(80, activeWeapon.range) : 45;
-
-            for (const bot of window.gameEngine.botManager.bots) {
-                if (!bot.isAlive || bot.inPlane || bot.isSkydiving) continue;
-                S.toBot.subVectors(bot.position, origin);
-                const proj = S.toBot.dot(S.camForward);
-                if (proj > 2.0 && proj < maxLockDist) {
-                    S.closestPt.copy(origin).addScaledVector(S.camForward, proj);
-                    const lateralDist = S.closestPt.distanceTo(bot.position);
-                    if (lateralDist < 1.1 && S.closestPt.y >= bot.position.y - 0.2 && S.closestPt.y <= bot.position.y + 2.2) {
-                        targetLocked = true;
-                        break;
-                    }
+            const maxLockDist = (activeWeapon && activeWeapon.range) ? Math.min(120, activeWeapon.range) : 45;
+            const eng = window.gameEngine;
+            this._lockAccum = (this._lockAccum || 0) + dt;
+            if (this._lockAccum > 0.08 && typeof eng._rayCapsule === 'function') {
+                this._lockAccum = 0;
+                let best = maxLockDist;
+                for (const bot of eng.botManager.bots) {
+                    if (!bot.isAlive || bot.inPlane || bot.isSkydiving) continue;
+                    const h = eng._rayCapsule(origin, S.camForward, bot.position, 0.55, best);
+                    if (h && h.t > 1.0) { best = h.t; targetLocked = true; }
                 }
+                if (targetLocked && this.map && typeof this.map.raycast === 'function') {
+                    const wall = this.map.raycast(origin, S.camForward, best);
+                    if (wall && wall.dist < best - 0.2) targetLocked = false;
+                }
+                this._lastLock = targetLocked;
+            } else {
+                targetLocked = !!this._lastLock;
             }
             const isMoving = Math.hypot(this.velocity.x, this.velocity.z) > 0.5;
             const isFiring = (performance.now() * 0.001 - (window.inventory ? window.inventory.lastFireTime : 0)) < 0.15;

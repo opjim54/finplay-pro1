@@ -10,7 +10,7 @@ class WarLandMap {
         this.walkableSurfaces = []; // Y-planes { y, minX, maxX, minZ, maxZ }
         this.walkableRamps = []; // Ramps { minX, maxX, minZ, maxZ, yStart, yEnd, dir: 1|-1, axis: 'z'|'x' }
         this.spatialGrid = new Map(); // Spatial partition for 60fps fast collision
-        this.gridCellSize = 25;
+        this.gridCellSize = 16;
         this.buildingConfigs = [];
         this.buildingFootprints = []; // { minX, maxX, minZ, maxZ } for zero-overlap prop placement
         this.enterableRoomSpawns = []; // Interior floor & rooftop Vector3 coordinates for world loot
@@ -146,11 +146,11 @@ class WarLandMap {
         const waterSegs = this.isMobileWebView ? 12 : 32;
         const waterGeom = new THREE.PlaneGeometry(3600, 3600, waterSegs, waterSegs);
         const waterMat = new THREE.MeshStandardMaterial({
-            color: 0x0284C7,
-            roughness: 0.15,
-            metalness: 0.8,
+            color: 0x0E7490,
+            roughness: 0.12,
+            metalness: 0.65,
             transparent: true,
-            opacity: 0.85
+            opacity: 0.9
         });
         this.water = new THREE.Mesh(waterGeom, waterMat);
         this.water.rotation.x = -Math.PI / 2;
@@ -164,27 +164,41 @@ class WarLandMap {
         groundCanvas.height = grassDim;
         const gctx = groundCanvas.getContext('2d');
 
-        // Radiant tropical emerald grass base
-        gctx.fillStyle = '#16A34A';
+        // Natural sun-baked meadow: muted greens with soil & dry-grass variation (no neon)
+        gctx.fillStyle = '#4F7A2E';
         gctx.fillRect(0, 0, grassDim, grassDim);
-
-        // Sunlit green and lime grass blades
-        const grassHues = ['#15803D', '#22C55E', '#4ADE80', '#166534', '#86EFAC'];
-        const bladeCount = this.isMobileWebView ? 1200 : 9000;
+        const grassHues = ['#456F27', '#5B8A34', '#6A9A3D', '#3E6424', '#7FA651', '#86A85A', '#56803A'];
+        const bladeCount = this.isMobileWebView ? 2600 : 9000;
         for (let i = 0; i < bladeCount; i++) {
             const gx = Math.random() * grassDim;
             const gy = Math.random() * grassDim;
-            const radius = Math.random() * (this.isMobileWebView ? 3.2 : 4.5) + 1.2;
-            gctx.fillStyle = grassHues[Math.floor(Math.random() * grassHues.length)];
+            const len = Math.random() * 5 + 2;
+            gctx.strokeStyle = grassHues[Math.floor(Math.random() * grassHues.length)];
+            gctx.lineWidth = Math.random() * 1.4 + 0.6;
+            gctx.globalAlpha = 0.55 + Math.random() * 0.45;
             gctx.beginPath();
-            gctx.arc(gx, gy, radius, 0, Math.PI * 2);
-            gctx.fill();
+            gctx.moveTo(gx, gy);
+            gctx.lineTo(gx + (Math.random() - 0.5) * 2.5, gy - len);
+            gctx.stroke();
         }
+        // soft soil / dry patches
+        for (let i = 0; i < (this.isMobileWebView ? 26 : 60); i++) {
+            const gx = Math.random() * grassDim, gy = Math.random() * grassDim, r = 6 + Math.random() * 18;
+            const grd = gctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+            const dry = Math.random() < 0.5;
+            grd.addColorStop(0, dry ? 'rgba(150,140,80,0.35)' : 'rgba(95,75,45,0.28)');
+            grd.addColorStop(1, 'rgba(0,0,0,0)');
+            gctx.globalAlpha = 1;
+            gctx.fillStyle = grd;
+            gctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+        }
+        gctx.globalAlpha = 1;
 
         const groundTex = new THREE.CanvasTexture(groundCanvas);
         groundTex.wrapS = THREE.RepeatWrapping;
         groundTex.wrapT = THREE.RepeatWrapping;
-        groundTex.repeat.set(62, 62);
+        groundTex.repeat.set(90, 90);
+        groundTex.anisotropy = this.isMobileWebView ? 2 : 4;
 
         // Main Island Ground Surface (Expanded 520m Radius, Top sits at Y = 0.0)
         const islandGeom = new THREE.CylinderGeometry(520, 555, 3.0, this.isMobileWebView ? 48 : 72);
@@ -210,7 +224,7 @@ class WarLandMap {
         // 3. Sandy Shoreline Ring (475m to 530m, sits at Y = 0.02)
         const sandGeom = new THREE.RingGeometry(475, 530, this.isMobileWebView ? 48 : 72);
         const sandMat = new THREE.MeshStandardMaterial({
-            color: 0xFDE047,
+            color: 0xE3CF9A,
             roughness: 0.9,
             metalness: 0.05,
             side: THREE.DoubleSide
@@ -1625,85 +1639,55 @@ class WarLandMap {
     }
 
     createHorizonMountains() {
-        // Grand 360-degree majestic mountain range on the far horizon (720m to 960m ring)
-        const mountGroup = new THREE.Group();
-
-        const rockCanvas = document.createElement('canvas');
-        rockCanvas.width = 256;
-        rockCanvas.height = 256;
-        const rctx = rockCanvas.getContext('2d');
-        rctx.fillStyle = '#334155';
-        rctx.fillRect(0, 0, 256, 256);
-        for (let y = 0; y < 256; y += 8) {
-            rctx.fillStyle = (y % 16 === 0) ? '#1E293B' : '#475569';
-            rctx.fillRect(0, y, 256, 4);
-        }
-        const rockTex = new THREE.CanvasTexture(rockCanvas);
-        rockTex.wrapS = THREE.RepeatWrapping;
-        rockTex.wrapT = THREE.RepeatWrapping;
-        rockTex.repeat.set(4, 8);
-
-        const rockMat = new THREE.MeshStandardMaterial({
-            map: rockTex,
-            roughness: 0.88,
-            metalness: 0.1,
-            flatShading: true
-        });
-
-        const snowMat = new THREE.MeshStandardMaterial({
-            color: 0xF8FAFC,
-            roughness: 0.65,
-            metalness: 0.05,
-            flatShading: true
-        });
-
-        const lushMat = new THREE.MeshStandardMaterial({
-            color: 0x14532D,
-            roughness: 0.85,
-            metalness: 0.05,
-            flatShading: true
-        });
-
-        const count = this.isMobileWebView ? 16 : 32;
-        for (let i = 0; i < count; i++) {
-            const angle = (i / count) * Math.PI * 2;
-            const dist = 740 + (i % 4) * 65;
-            const mx = Math.cos(angle) * dist;
-            const mz = Math.sin(angle) * dist;
-
-            const height = 180 + (i % 5) * 36 + (i % 2) * 28;
-            const baseRadius = 150 + (i % 3) * 40;
-
-            const mGeom = new THREE.ConeGeometry(baseRadius, height, this.isMobileWebView ? 7 : 12, 2, false);
-            const posAttr = mGeom.attributes.position;
-            for (let v = 0; v < posAttr.count; v++) {
-                const py = posAttr.getY(v);
-                if (py < height / 2 - 5) {
-                    const px = posAttr.getX(v);
-                    const pz = posAttr.getZ(v);
-                    const noise = Math.sin(px * 0.04) * Math.cos(pz * 0.04) * 18;
-                    posAttr.setX(v, px + noise);
-                    posAttr.setZ(v, pz + noise);
-                }
-            }
-            mGeom.computeVertexNormals();
-
-            const mat = (i % 3 === 1) ? lushMat : rockMat;
-            const peak = new THREE.Mesh(mGeom, mat);
-            peak.position.set(mx, height / 2 - 14, mz);
-            peak.rotation.y = (i * 1.37);
-            mountGroup.add(peak);
-
-            if (height >= 215) {
-                const capHeight = height * 0.28;
-                const capRadius = baseRadius * 0.32;
-                const capGeom = new THREE.ConeGeometry(capRadius, capHeight, 10);
-                const capMesh = new THREE.Mesh(capGeom, snowMat);
-                capMesh.position.set(mx, height - 14 - capHeight / 2, mz);
-                mountGroup.add(capMesh);
+        // One continuous, naturally-shaded mountain ridge around the island (single draw call, fog-blended):
+        // layered value-noise heights + vertex colours (forest -> rock -> snow) instead of striped cones.
+        const seg = this.isMobileWebView ? 160 : 256;
+        const rows = this.isMobileWebView ? 7 : 10;
+        const inner = 690, outer = 1150;
+        const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
+        const noise1 = (x) => { const i = Math.floor(x), f = x - i; const u = f * f * (3 - 2 * f); return hash(i) * (1 - u) + hash(i + 1) * u; };
+        const ridge = (a) => {
+            const t = a / (Math.PI * 2);
+            return 0.55 * noise1(t * 9) + 0.3 * noise1(t * 23 + 7.3) + 0.15 * noise1(t * 57 + 1.7);
+        };
+        const pos = [], col = [], idx = [];
+        const cForest = new THREE.Color(0x2F4F2A), cRock = new THREE.Color(0x6B6F73), cRockDark = new THREE.Color(0x4A4E54), cSnow = new THREE.Color(0xF1F5F9);
+        const c = new THREE.Color();
+        for (let r = 0; r <= rows; r++) {
+            const rt = r / rows;
+            const radius = inner + (outer - inner) * rt;
+            const profile = Math.sin(Math.min(1, rt * 1.25) * Math.PI); // 0 at edges, peak ~40%
+            for (let i = 0; i <= seg; i++) {
+                const a = (i / seg) * Math.PI * 2;
+                const n = ridge(a + rt * 0.35);
+                const jag = noise1(i * 0.9 + r * 13.1) * 0.18;
+                const h = Math.max(0, (n * 0.85 + jag) * profile) * 300 - 12;
+                pos.push(Math.cos(a) * radius, h, Math.sin(a) * radius);
+                const hn = h / 260;
+                if (hn < 0.28) c.copy(cForest).lerp(cRockDark, hn / 0.28 * 0.6);
+                else if (hn < 0.62) c.copy(cRockDark).lerp(cRock, (hn - 0.28) / 0.34);
+                else c.copy(cRock).lerp(cSnow, Math.min(1, (hn - 0.62) / 0.12));
+                const shade = 0.88 + jag * 0.6;
+                col.push(c.r * shade, c.g * shade, c.b * shade);
             }
         }
-        this.scene.add(mountGroup);
+        const W = seg + 1;
+        for (let r = 0; r < rows; r++) {
+            for (let i = 0; i < seg; i++) {
+                const a = r * W + i, b = a + 1, d = a + W, e = d + 1;
+                idx.push(a, d, b, b, d, e);
+            }
+        }
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geom.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        geom.setIndex(idx);
+        geom.computeVertexNormals();
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0.0 });
+        const ridgeMesh = new THREE.Mesh(geom, mat);
+        ridgeMesh.userData.noBatch = true;
+        ridgeMesh.name = 'HorizonRidge';
+        this.scene.add(ridgeMesh);
     }
 
     createFloatingBlimp() {
@@ -1748,153 +1732,425 @@ class WarLandMap {
         }
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // PHYSICS CORE v2 — numeric spatial hash, swept sub-stepping, wall sliding,
+    // oriented (rotated) dynamic boxes, robust ground/ceiling probing & raycasts.
+    // ═══════════════════════════════════════════════════════════════════════
+    _cellKey(cx, cz) {
+        return (cx + 2048) * 4096 + (cz + 2048);
+    }
+
+    _gridInsert(grid, item, minX, maxX, minZ, maxZ) {
+        const cs = this.gridCellSize;
+        const x0 = Math.floor(minX / cs), x1 = Math.floor(maxX / cs);
+        const z0 = Math.floor(minZ / cs), z1 = Math.floor(maxZ / cs);
+        for (let cx = x0; cx <= x1; cx++) {
+            for (let cz = z0; cz <= z1; cz++) {
+                const k = this._cellKey(cx, cz);
+                let list = grid.get(k);
+                if (!list) { list = []; grid.set(k, list); }
+                list.push(item);
+            }
+        }
+    }
+
+    _gridRemove(grid, item, minX, maxX, minZ, maxZ) {
+        const cs = this.gridCellSize;
+        const x0 = Math.floor(minX / cs), x1 = Math.floor(maxX / cs);
+        const z0 = Math.floor(minZ / cs), z1 = Math.floor(maxZ / cs);
+        for (let cx = x0; cx <= x1; cx++) {
+            for (let cz = z0; cz <= z1; cz++) {
+                const list = grid.get(this._cellKey(cx, cz));
+                if (!list) continue;
+                const i = list.indexOf(item);
+                if (i !== -1) list.splice(i, 1);
+            }
+        }
+    }
+
     addBoxCollider(pos, size, isObstacle = true, topY = 0, isStairs = false) {
         const col = {
             min: new THREE.Vector3(pos.x - size.x / 2, pos.y - size.y / 2, pos.z - size.z / 2),
             max: new THREE.Vector3(pos.x + size.x / 2, pos.y + size.y / 2, pos.z + size.z / 2),
             isObstacle: isObstacle,
             topY: topY || (pos.y + size.y / 2),
-            isStairs: isStairs
+            isStairs: isStairs,
+            _q: 0
         };
         this.colliders.push(col);
-
-        // Register into Spatial Hash Grid
-        const minCellX = Math.floor(col.min.x / this.gridCellSize);
-        const maxCellX = Math.floor(col.max.x / this.gridCellSize);
-        const minCellZ = Math.floor(col.min.z / this.gridCellSize);
-        const maxCellZ = Math.floor(col.max.z / this.gridCellSize);
-        for (let cx = minCellX; cx <= maxCellX; cx++) {
-            for (let cz = minCellZ; cz <= maxCellZ; cz++) {
-                const key = `${cx},${cz}`;
-                if (!this.spatialGrid.has(key)) this.spatialGrid.set(key, []);
-                this.spatialGrid.get(key).push(col);
-            }
-        }
+        this._gridInsert(this.spatialGrid, col, col.min.x, col.max.x, col.min.z, col.max.z);
+        return col;
     }
 
-    resolveCollision(currentPos, nextPos, radius = 0.45, height = 1.8) {
-        let finalPos = nextPos.clone();
-        let groundY = 0.0;
+    // Rotated (yaw) solid box for runtime props such as Gloo Walls. Returns the collider handle.
+    addDynamicBoxCollider(center, halfX, halfZ, minY, maxY, rotY = 0, extra = {}) {
+        const c = Math.cos(rotY), s = Math.sin(rotY);
+        const ex = Math.abs(c) * halfX + Math.abs(s) * halfZ;
+        const ez = Math.abs(s) * halfX + Math.abs(c) * halfZ;
+        const col = Object.assign({
+            min: new THREE.Vector3(center.x - ex, minY, center.z - ez),
+            max: new THREE.Vector3(center.x + ex, maxY, center.z + ez),
+            isObstacle: true,
+            topY: maxY,
+            isStairs: false,
+            obb: { cx: center.x, cz: center.z, hx: halfX, hz: halfZ, cos: c, sin: s },
+            _q: 0
+        }, extra);
+        this.colliders.push(col);
+        this._gridInsert(this.spatialGrid, col, col.min.x, col.max.x, col.min.z, col.max.z);
+        return col;
+    }
+
+    removeCollider(col) {
+        if (!col) return;
+        const i = this.colliders.indexOf(col);
+        if (i !== -1) this.colliders.splice(i, 1);
+        this._gridRemove(this.spatialGrid, col, col.min.x, col.max.x, col.min.z, col.max.z);
+    }
+
+    getNearbyColliders(x, z, radius = 2.0, out = null) {
+        const cs = this.gridCellSize;
+        const x0 = Math.floor((x - radius) / cs), x1 = Math.floor((x + radius) / cs);
+        const z0 = Math.floor((z - radius) / cs), z1 = Math.floor((z + radius) / cs);
+        const res = out || [];
+        res.length = 0;
+        const stamp = (this._queryStamp = (this._queryStamp || 0) + 1);
+        for (let cx = x0; cx <= x1; cx++) {
+            for (let cz = z0; cz <= z1; cz++) {
+                const list = this.spatialGrid.get(this._cellKey(cx, cz));
+                if (!list) continue;
+                for (let i = 0; i < list.length; i++) {
+                    const c = list[i];
+                    if (c._q === stamp) continue;
+                    c._q = stamp;
+                    res.push(c);
+                }
+            }
+        }
+        return res;
+    }
+
+    // Static grid for walkable floors, stair ramps and cylinder rocks (rebuilt if the map grows)
+    _ensureStaticGrid() {
+        const sig = this.walkableSurfaces.length * 1e6 + this.walkableRamps.length * 1e3 + this.cylinderColliders.length;
+        if (this._staticGrid && this._staticSig === sig) return;
+        this._staticSig = sig;
+        const g = new Map();
+        const put = (kind, item, minX, maxX, minZ, maxZ) => {
+            const cs = this.gridCellSize;
+            for (let cx = Math.floor(minX / cs); cx <= Math.floor(maxX / cs); cx++) {
+                for (let cz = Math.floor(minZ / cs); cz <= Math.floor(maxZ / cs); cz++) {
+                    const k = this._cellKey(cx, cz);
+                    let cell = g.get(k);
+                    if (!cell) { cell = { s: [], r: [], c: [] }; g.set(k, cell); }
+                    cell[kind].push(item);
+                }
+            }
+        };
+        for (const sf of this.walkableSurfaces) put('s', sf, sf.minX, sf.maxX, sf.minZ, sf.maxZ);
+        for (const rp of this.walkableRamps) put('r', rp, rp.minX, rp.maxX, rp.minZ, rp.maxZ);
+        for (const cy of this.cylinderColliders) put('c', cy, cy.x - cy.radius - 1.2, cy.x + cy.radius + 1.2, cy.z - cy.radius - 1.2, cy.z + cy.radius + 1.2);
+        this._staticGrid = g;
+        this._emptyCell = { s: [], r: [], c: [] };
+    }
+
+    _staticCell(x, z) {
+        const cs = this.gridCellSize;
+        return this._staticGrid.get(this._cellKey(Math.floor(x / cs), Math.floor(z / cs))) || this._emptyCell;
+    }
+
+    _rampHeight(ramp, x, z) {
+        let t;
+        if (ramp.axis === 'x') {
+            const span = ramp.maxX - ramp.minX;
+            t = span > 0.001 ? (x - ramp.minX) / span : 0;
+        } else {
+            const span = ramp.maxZ - ramp.minZ;
+            t = span > 0.001 ? (z - ramp.minZ) / span : 0;
+        }
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        return (ramp.dir > 0) ? (ramp.yStart + t * (ramp.yEnd - ramp.yStart)) : (ramp.yEnd - t * (ramp.yEnd - ramp.yStart));
+    }
+
+    // Highest standable height under (x,z) that is not above feetY + stepUp.
+    probeGround(x, z, feetY, stepUp = 0.65, radius = 0.0) {
+        this._ensureStaticGrid();
+        let ground = 0.0;
+        const lim = feetY + stepUp;
+        const cell = this._staticCell(x, z);
+        const S = cell.s;
+        for (let i = 0; i < S.length; i++) {
+            const sf = S[i];
+            if (sf.y <= lim && sf.y > ground && x >= sf.minX && x <= sf.maxX && z >= sf.minZ && z <= sf.maxZ) ground = sf.y;
+        }
+        const R = cell.r;
+        for (let i = 0; i < R.length; i++) {
+            const rp = R[i];
+            if (x >= rp.minX && x <= rp.maxX && z >= rp.minZ && z <= rp.maxZ) {
+                const ry = this._rampHeight(rp, x, z);
+                if (ry <= lim && ry > ground) ground = ry;
+            }
+        }
+        // Tops of solid boxes (crates, containers, rooftops, curbs) you are standing over
+        const cols = this.getNearbyColliders(x, z, 0.5, this._probeBuf || (this._probeBuf = []));
+        const pad = radius * 0.35;
+        for (let i = 0; i < cols.length; i++) {
+            const c = cols[i];
+            if (c.isStairs) continue;
+            const top = c.topY;
+            if (top > lim || top <= ground) continue;
+            if (c.obb) {
+                const o = c.obb;
+                const dx = x - o.cx, dz = z - o.cz;
+                const lx = dx * o.cos - dz * o.sin, lz = dx * o.sin + dz * o.cos;
+                if (Math.abs(lx) <= o.hx + pad && Math.abs(lz) <= o.hz + pad) ground = top;
+            } else if (x >= c.min.x - pad && x <= c.max.x + pad && z >= c.min.z - pad && z <= c.max.z + pad) {
+                ground = top;
+            }
+        }
+        return ground;
+    }
+
+    // Push a circle (x,z,r) out of one collider. Returns true if moved. Writes into this._pp.
+    _pushOut(c, px, pz, r) {
+        if (c.obb) {
+            const o = c.obb;
+            const dx = px - o.cx, dz = pz - o.cz;
+            // world -> local (rotate by -yaw)
+            const lx = dx * o.cos - dz * o.sin;
+            const lz = dx * o.sin + dz * o.cos;
+            const res = this._pushOutLocal(lx, lz, -o.hx, o.hx, -o.hz, o.hz, r);
+            if (!res) return false;
+            const nx = res[0], nz = res[1];
+            // local -> world
+            this._pp[0] = o.cx + nx * o.cos + nz * o.sin;
+            this._pp[1] = o.cz - nx * o.sin + nz * o.cos;
+            return true;
+        }
+        const res = this._pushOutLocal(px, pz, c.min.x, c.max.x, c.min.z, c.max.z, r);
+        if (!res) return false;
+        this._pp[0] = res[0];
+        this._pp[1] = res[1];
+        return true;
+    }
+
+    _pushOutLocal(px, pz, minX, maxX, minZ, maxZ, r) {
+        const cx = px < minX ? minX : (px > maxX ? maxX : px);
+        const cz = pz < minZ ? minZ : (pz > maxZ ? maxZ : pz);
+        const dx = px - cx, dz = pz - cz;
+        const d2 = dx * dx + dz * dz;
+        const out = this._lp || (this._lp = [0, 0]);
+        if (d2 > 1e-10) {
+            if (d2 >= r * r) return null;
+            const d = Math.sqrt(d2);
+            const k = (r - d) / d;
+            out[0] = px + dx * k;
+            out[1] = pz + dz * k;
+            return out;
+        }
+        // Centre is inside the box: exit through the nearest face (allows smooth sliding, never sticks)
+        const toL = px - minX, toR = maxX - px, toB = pz - minZ, toF = maxZ - pz;
+        const m = Math.min(toL, toR, toB, toF);
+        out[0] = px; out[1] = pz;
+        if (m === toL) out[0] = minX - r;
+        else if (m === toR) out[0] = maxX + r;
+        else if (m === toB) out[1] = minZ - r;
+        else out[1] = maxZ + r;
+        return out;
+    }
+
+    /**
+     * Character sweep: moves a vertical capsule (feet at currentPos) toward nextPos.
+     * Horizontal motion is sub-stepped so fast sprinting/sliding can never tunnel through 0.4m walls.
+     * Returns { position, groundY, ceilingY, hitWall } (position is a reused vector when `out` given).
+     */
+    resolveCollision(currentPos, nextPos, radius = 0.45, height = 1.8, opts = null) {
+        this._ensureStaticGrid();
+        if (!this._pp) this._pp = [0, 0];
+        const stepUp = (opts && opts.stepUp !== undefined) ? opts.stepUp : 0.55;
+        const finalPos = (opts && opts.out) ? opts.out.copy(nextPos) : nextPos.clone();
+        const feetY = currentPos.y;
+
+        let px = currentPos.x, pz = currentPos.z;
+        const mx = nextPos.x - px, mz = nextPos.z - pz;
+        const dist = Math.hypot(mx, mz);
+        const steps = Math.min(12, Math.max(1, Math.ceil(dist / (radius * 0.5))));
+        const sx = mx / steps, sz = mz / steps;
+        let hitWall = false;
+        const buf = this._colBuf || (this._colBuf = []);
+        const cols = this.getNearbyColliders(px + mx * 0.5, pz + mz * 0.5, dist * 0.5 + radius + 1.0, buf);
+
+        for (let st = 0; st < steps; st++) {
+            px += sx; pz += sz;
+            for (let pass = 0; pass < 2; pass++) {
+                let moved = false;
+                for (let i = 0; i < cols.length; i++) {
+                    const c = cols[i];
+                    if (c.isStairs) continue;
+                    if (c.max.y <= feetY + 0.05) continue;                 // below feet
+                    if (c.min.y >= feetY + height - 0.1) continue;          // above head (doorway lintels)
+                    if (c.topY <= feetY + stepUp) continue;                 // low enough to step onto
+                    if (this._pushOut(c, px, pz, radius)) {
+                        px = this._pp[0]; pz = this._pp[1];
+                        moved = true; hitWall = true;
+                    }
+                }
+                // Cylinder rocks / pillars
+                const cyls = this._staticCell(px, pz).c;
+                for (let i = 0; i < cyls.length; i++) {
+                    const cy = cyls[i];
+                    if (feetY >= cy.maxY || feetY + height <= cy.minY) continue;
+                    let dx = px - cy.x, dz = pz - cy.z;
+                    const md = cy.radius + radius;
+                    let d2 = dx * dx + dz * dz;
+                    if (d2 < md * md) {
+                        if (d2 < 1e-8) {
+                            dx = currentPos.x - cy.x; dz = currentPos.z - cy.z;
+                            d2 = dx * dx + dz * dz;
+                            if (d2 < 1e-8) { dx = 1; dz = 0; d2 = 1; }
+                        }
+                        const k = (md + 0.005) / Math.sqrt(d2);
+                        px = cy.x + dx * k;
+                        pz = cy.z + dz * k;
+                        moved = true; hitWall = true;
+                    }
+                }
+                if (!moved) break;
+            }
+        }
+        finalPos.x = px;
+        finalPos.z = pz;
+
+        // Ground: probe from the higher of current/next feet so fast falls never skip a floor
+        const probeFrom = Math.max(feetY, nextPos.y);
+        const groundY = this.probeGround(px, pz, probeFrom, stepUp, radius);
+
+        // Ceiling: lowest solid underside above the head
         let ceilingY = 999.0;
-
-        // 1. Walkable Flat Surfaces (Ground, Floor 1, Floor 2, Floor 3, Floor 4, Rooftops, Bridges, Watchtowers)
-        for (let i = 0; i < this.walkableSurfaces.length; i++) {
-            const surf = this.walkableSurfaces[i];
-            if (finalPos.x >= surf.minX && finalPos.x <= surf.maxX &&
-                finalPos.z >= surf.minZ && finalPos.z <= surf.maxZ) {
-                if (currentPos.y >= surf.y - 0.85 && currentPos.y <= surf.y + 3.4) {
-                    groundY = Math.max(groundY, surf.y);
-                }
+        for (let i = 0; i < cols.length; i++) {
+            const c = cols[i];
+            if (c.isStairs) continue;
+            if (c.min.y > feetY + 0.6 && c.min.y < ceilingY && c.min.y <= Math.max(feetY, nextPos.y) + height + 0.3) {
+                if (px >= c.min.x && px <= c.max.x && pz >= c.min.z && pz <= c.max.z) ceilingY = c.min.y;
             }
         }
-
-        // 2. Walkable Stair Ramps (Continuous smooth incline for effortless 3/4-story stair climbing)
-        for (let i = 0; i < this.walkableRamps.length; i++) {
-            const ramp = this.walkableRamps[i];
-            if (finalPos.x >= ramp.minX && finalPos.x <= ramp.maxX &&
-                finalPos.z >= ramp.minZ && finalPos.z <= ramp.maxZ) {
-                let t = 0;
-                if (ramp.axis === 'x') {
-                    const span = ramp.maxX - ramp.minX;
-                    t = span > 0.001 ? (finalPos.x - ramp.minX) / span : 0;
-                } else {
-                    const span = ramp.maxZ - ramp.minZ;
-                    t = span > 0.001 ? (finalPos.z - ramp.minZ) / span : 0;
-                }
-                t = Math.max(0, Math.min(1, t));
-                const rampY = (ramp.dir > 0) ? (ramp.yStart + t * (ramp.yEnd - ramp.yStart)) : (ramp.yEnd - t * (ramp.yEnd - ramp.yStart));
-                if (currentPos.y >= rampY - 0.95 && currentPos.y <= rampY + 2.6) {
-                    groundY = Math.max(groundY, rampY);
-                }
-            }
-        }
-
-        // 3. Fast Spatial Grid Colliders (Only checking nearby cells for 60fps buttery smoothness!)
-        const collidersToCheck = this.getNearbyColliders(finalPos.x, finalPos.z, radius + 0.8);
-        for (let i = 0; i < collidersToCheck.length; i++) {
-            const col = collidersToCheck[i];
-
-            // Ceiling collision directly overhead
-            if (finalPos.x >= col.min.x && finalPos.x <= col.max.x &&
-                finalPos.z >= col.min.z && finalPos.z <= col.max.z) {
-                if (col.min.y > currentPos.y + 0.6 && col.min.y <= currentPos.y + height + 0.3) {
-                    ceilingY = Math.min(ceilingY, col.min.y);
-                }
-            }
-
-            // If stairs, ramp elevation handled groundY; do not block horizontally!
-            if (col.isStairs) continue;
-
-            // Step-up / curb auto climbing (if obstacle top is within 0.45m stepOffset)
-            if (col.topY && col.topY <= currentPos.y + 0.45 && currentPos.y >= col.topY - 0.55) {
-                if (finalPos.x >= col.min.x && finalPos.x <= col.max.x &&
-                    finalPos.z >= col.min.z && finalPos.z <= col.max.z) {
-                    groundY = Math.max(groundY, col.topY);
-                }
-                continue;
-            }
-
-            // Headroom clearance (doorway lintels, arches, high roofs)
-            if (col.min.y >= currentPos.y + height - 0.15) {
-                continue;
-            }
-
-            // Below feet clearance
-            if (col.max.y <= currentPos.y + 0.08) {
-                continue;
-            }
-
-            // Cylinder-AABB horizontal collision
-            const closestX = Math.max(col.min.x, Math.min(finalPos.x, col.max.x));
-            const closestZ = Math.max(col.min.z, Math.min(finalPos.z, col.max.z));
-
-            const distX = finalPos.x - closestX;
-            const distZ = finalPos.z - closestZ;
-            const distSq = distX * distX + distZ * distZ;
-
-            if (distSq < radius * radius) {
-                const dist = Math.sqrt(distSq);
-                if (dist > 0.001) {
-                    const overlap = radius - dist;
-                    finalPos.x += (distX / dist) * overlap;
-                    finalPos.z += (distZ / dist) * overlap;
-                } else {
-                    finalPos.x = currentPos.x;
-                    finalPos.z = currentPos.z;
-                }
-            }
-        }
-
-        // 4. Solid 360-Degree Smooth Rock / Boulder Cylinder Colliders (IMPOSSIBLE to walk inside rocks!)
-        for (let i = 0; i < this.cylinderColliders.length; i++) {
-            const cyl = this.cylinderColliders[i];
-            if (currentPos.y >= cyl.maxY) continue;
-            if (currentPos.y + height <= cyl.minY) continue;
-
-            const dx = finalPos.x - cyl.x;
-            const dz = finalPos.z - cyl.z;
-            const minDist = cyl.radius + radius;
-            const distSq = dx * dx + dz * dz;
-
-            if (distSq < minDist * minDist) {
-                const dist = Math.sqrt(distSq);
-                if (dist > 0.001) {
-                    const push = (minDist - dist) + 0.01;
-                    finalPos.x += (dx / dist) * push;
-                    finalPos.z += (dz / dist) * push;
-                } else {
-                    // Fallback push along previous direction out of rock center
-                    const pdx = currentPos.x - cyl.x;
-                    const pdz = currentPos.z - cyl.z;
-                    const pdist = Math.hypot(pdx, pdz) || 1;
-                    finalPos.x = cyl.x + (pdx / pdist) * (minDist + 0.02);
-                    finalPos.z = cyl.z + (pdz / pdist) * (minDist + 0.02);
-                }
-            }
-        }
-
-        return { position: finalPos, groundY: groundY, ceilingY: ceilingY };
+        return { position: finalPos, groundY: groundY, ceilingY: ceilingY, hitWall: hitWall };
     }
+
+    /**
+     * Ray vs. solid world (boxes, oriented boxes, rock cylinders, ground plane). DDA over the spatial hash.
+     * Returns { dist, collider, point } or null.
+     */
+    raycast(origin, dir, maxDist = 500, opts = null) {
+        this._ensureStaticGrid();
+        const obstaclesOnly = !(opts && opts.allSolids);
+        const ignore = opts && opts.ignore;
+        let best = maxDist, bestCol = null;
+        // ground plane
+        if (dir.y < -1e-6) {
+            const tg = -origin.y / dir.y;
+            if (tg > 0 && tg < best) { best = tg; bestCol = 'ground'; }
+        }
+        const cs = this.gridCellSize;
+        let cx = Math.floor(origin.x / cs), cz = Math.floor(origin.z / cs);
+        const stepX = dir.x > 0 ? 1 : -1, stepZ = dir.z > 0 ? 1 : -1;
+        const tdx = Math.abs(dir.x) > 1e-9 ? Math.abs(cs / dir.x) : Infinity;
+        const tdz = Math.abs(dir.z) > 1e-9 ? Math.abs(cs / dir.z) : Infinity;
+        let tmx = Math.abs(dir.x) > 1e-9 ? ((dir.x > 0 ? (cx + 1) * cs - origin.x : origin.x - cx * cs) / Math.abs(dir.x)) : Infinity;
+        let tmz = Math.abs(dir.z) > 1e-9 ? ((dir.z > 0 ? (cz + 1) * cs - origin.z : origin.z - cz * cs) / Math.abs(dir.z)) : Infinity;
+        const stamp = (this._queryStamp = (this._queryStamp || 0) + 1);
+        let tCell = 0;
+        for (let guard = 0; guard < 128 && tCell <= best; guard++) {
+            const list = this.spatialGrid.get(this._cellKey(cx, cz));
+            if (list) {
+                for (let i = 0; i < list.length; i++) {
+                    const c = list[i];
+                    if (c._q === stamp) continue;
+                    c._q = stamp;
+                    if (c === ignore) continue;
+                    if (obstaclesOnly && c.isObstacle === false) continue;
+                    const t = this._rayCollider(origin, dir, c, best);
+                    if (t !== null && t < best) { best = t; bestCol = c; }
+                }
+            }
+            const cell = this._staticGrid.get(this._cellKey(cx, cz));
+            if (cell) {
+                for (let i = 0; i < cell.c.length; i++) {
+                    const cy = cell.c[i];
+                    const t = this._rayCylinder(origin, dir, cy, best);
+                    if (t !== null && t < best) { best = t; bestCol = cy; }
+                }
+            }
+            if (tmx < tmz) { tCell = tmx; tmx += tdx; cx += stepX; }
+            else { tCell = tmz; tmz += tdz; cz += stepZ; }
+        }
+        if (!bestCol) return null;
+        const point = new THREE.Vector3().copy(origin).addScaledVector(dir, best);
+        return { dist: best, collider: bestCol, point };
+    }
+
+    _raySlab(o, d, min, max, tMax) {
+        let t0 = 0, t1 = tMax;
+        for (let a = 0; a < 3; a++) {
+            const oa = a === 0 ? o.x : (a === 1 ? o.y : o.z);
+            const da = a === 0 ? d.x : (a === 1 ? d.y : d.z);
+            const mn = a === 0 ? min.x : (a === 1 ? min.y : min.z);
+            const mx = a === 0 ? max.x : (a === 1 ? max.y : max.z);
+            if (Math.abs(da) < 1e-9) {
+                if (oa < mn || oa > mx) return null;
+            } else {
+                let ta = (mn - oa) / da, tb = (mx - oa) / da;
+                if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+                if (ta > t0) t0 = ta;
+                if (tb < t1) t1 = tb;
+                if (t0 > t1) return null;
+            }
+        }
+        return t0;
+    }
+
+    _rayCollider(o, d, c, tMax) {
+        if (!c.obb) return this._raySlab(o, d, c.min, c.max, tMax);
+        const b = c.obb;
+        const ox = o.x - b.cx, oz = o.z - b.cz;
+        const lo = this._rlo || (this._rlo = new THREE.Vector3());
+        const ld = this._rld || (this._rld = new THREE.Vector3());
+        lo.set(ox * b.cos - oz * b.sin, o.y, ox * b.sin + oz * b.cos);
+        ld.set(d.x * b.cos - d.z * b.sin, d.y, d.x * b.sin + d.z * b.cos);
+        const mn = this._rmn || (this._rmn = new THREE.Vector3());
+        const mx = this._rmx || (this._rmx = new THREE.Vector3());
+        mn.set(-b.hx, c.min.y, -b.hz); mx.set(b.hx, c.max.y, b.hz);
+        return this._raySlab(lo, ld, mn, mx, tMax);
+    }
+
+    _rayCylinder(o, d, cy, tMax) {
+        const ox = o.x - cy.x, oz = o.z - cy.z;
+        const a = d.x * d.x + d.z * d.z;
+        if (a < 1e-12) return null;
+        const b = 2 * (ox * d.x + oz * d.z);
+        const c = ox * ox + oz * oz - cy.radius * cy.radius;
+        const disc = b * b - 4 * a * c;
+        if (disc < 0) return null;
+        const sq = Math.sqrt(disc);
+        let t = (-b - sq) / (2 * a);
+        if (t < 0) t = (-b + sq) / (2 * a);
+        if (t < 0 || t > tMax) return null;
+        const y = o.y + d.y * t;
+        if (y < cy.minY || y > cy.maxY) return null;
+        return t;
+    }
+
+    // Line-of-sight helper between two points (true = clear)
+    hasLineOfSight(a, b, ignore = null) {
+        const dir = this._losDir || (this._losDir = new THREE.Vector3());
+        dir.subVectors(b, a);
+        const len = dir.length();
+        if (len < 1e-4) return true;
+        dir.multiplyScalar(1 / len);
+        const hit = this.raycast(a, dir, len - 0.05, ignore ? { ignore } : null);
+        return !hit;
+    }
+
     generateSpawnPoints() {
         for (let i = 0; i < 48; i++) {
             const angle = (i / 48) * Math.PI * 2;

@@ -1535,3 +1535,21 @@ class WarLandHud {
 }
 
 window.WarLandHud = WarLandHud;
+
+// ── Hit marker & damage feedback (premium combat feel) ─────────────────────
+WarLandHud.prototype.showHitMarker = function (isHeadshot, isKill) {
+    const el = document.getElementById('hitMarker');
+    if (!el) return;
+    el.classList.toggle('head', !!isHeadshot);
+    el.classList.toggle('kill', !!isKill);
+    el.classList.add('show');
+    clearTimeout(this._hitMarkerT);
+    this._hitMarkerT = setTimeout(() => el.classList.remove('show'), isKill ? 260 : 110);
+};
+WarLandHud.prototype.flashDamage = function () {
+    const el = document.getElementById('damageVignette');
+    if (!el) return;
+    el.classList.add('show');
+    clearTimeout(this._dmgT);
+    this._dmgT = setTimeout(() => el.classList.remove('show'), 90);
+};

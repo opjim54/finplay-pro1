@@ -881,6 +881,9 @@ fun GamesArenaScreen(
                     val curCarHp = remember(playWallet.skillChargesJson) {
                         PlayArmoryCatalog.carHpPercent(playWallet)
                     }
+                    val ownedArmory = remember(playWallet.ownedItemsCsv) {
+                        PlayArmoryCatalog.ownedItemSet(playWallet)
+                    }
                     CarRacingScreen(
                         soundOn = soundEnabled,
                         isBengali = gStrings.isBn,
@@ -891,8 +894,11 @@ fun GamesArenaScreen(
                         carLauncherId = eqCarLauncher,
                         carHpPercent = curCarHp,
                         gameCoins = playWallet.gameBalance,
+                        ownedArmoryIds = ownedArmory,
                         activeOnlineRoom = activeOnlineRoom,
                         onUseNameChangeCard = onUseNameChangeCard,
+                        onBuyArmoryItem = onBuyArmoryItem,
+                        onEquipArmoryItem = onEquipArmoryItem,
                         onOpenArmoryShop = {
                             onLeaveOnlineRoom()
                             selectedHubTab = 3
@@ -1684,9 +1690,12 @@ fun GamesArenaScreen(
                                             carLauncherId = PlayArmoryCatalog.equippedCarLauncherId(playWallet),
                                             carHpPercent = PlayArmoryCatalog.carHpPercent(playWallet),
                                             gameCoins = playWallet.gameBalance,
+                                            ownedArmoryIds = PlayArmoryCatalog.ownedItemSet(playWallet),
                                             initialBotAccuracy = activeMatchBotAccuracy,
                                             isTournamentMode = activeMatchFee > 0.0,
                                             onUseNameChangeCard = onUseNameChangeCard,
+                                            onBuyArmoryItem = onBuyArmoryItem,
+                                            onEquipArmoryItem = onEquipArmoryItem,
                                             onOpenArmoryShop = {
                                                 activeGame = null
                                                 selectedHubTab = 3

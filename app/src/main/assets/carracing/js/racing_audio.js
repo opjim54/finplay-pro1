@@ -1,5 +1,5 @@
 /**
- * WebAudio Procedural Motorsport Sound Engine for Apex Fury 3D
+ * WebAudio Procedural Motorsport & Combat Crash Sound Engine for Apex Fury 3D
  */
 window.RacingAudio = (function () {
   'use strict';
@@ -7,6 +7,7 @@ window.RacingAudio = (function () {
   let ctx = null;
   let enabled = true;
   let engineOsc = null;
+  let engineSubOsc = null;
   let engineGain = null;
 
   function ensureCtx() {
@@ -25,21 +26,36 @@ window.RacingAudio = (function () {
     const c = ensureCtx();
     if (!c || engineOsc) return;
     engineOsc = c.createOscillator();
+    engineSubOsc = c.createOscillator();
     engineGain = c.createGain();
+    const filter = c.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+
     engineOsc.type = 'sawtooth';
     engineOsc.frequency.value = 55;
-    engineGain.gain.value = 0.035;
-    engineOsc.connect(engineGain);
+    engineSubOsc.type = 'triangle';
+    engineSubOsc.frequency.value = 27.5;
+    engineGain.gain.value = 0.032;
+
+    engineOsc.connect(filter);
+    engineSubOsc.connect(filter);
+    filter.connect(engineGain);
     engineGain.connect(c.destination);
     engineOsc.start();
+    engineSubOsc.start();
   }
 
   function updateEngineRpm(speedKmh, isNitro) {
     if (!enabled || !engineOsc || !ctx) return;
-    const targetFreq = 46 + (Math.min(340, Math.max(0, speedKmh)) * 0.45) + (isNitro ? 35 : 0);
+    const clamped = Math.min(360, Math.max(0, speedKmh));
+    const targetFreq = 44 + (clamped * 0.44) + (isNitro ? 36 : 0);
     engineOsc.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.06);
+    if (engineSubOsc) {
+      engineSubOsc.frequency.setTargetAtTime(targetFreq * 0.5, ctx.currentTime, 0.06);
+    }
     if (engineGain) {
-      engineGain.gain.setTargetAtTime(speedKmh > 5 ? 0.045 : 0.015, ctx.currentTime, 0.08);
+      engineGain.gain.setTargetAtTime(clamped > 5 ? 0.044 : 0.015, ctx.currentTime, 0.08);
     }
   }
 
@@ -49,9 +65,14 @@ window.RacingAudio = (function () {
         engineOsc.stop();
         engineOsc.disconnect();
       }
+      if (engineSubOsc) {
+        engineSubOsc.stop();
+        engineSubOsc.disconnect();
+      }
       if (engineGain) engineGain.disconnect();
     } catch (_) {}
     engineOsc = null;
+    engineSubOsc = null;
     engineGain = null;
   }
 
@@ -90,7 +111,7 @@ window.RacingAudio = (function () {
   function playExplosion() {
     const c = ensureCtx();
     if (!c) return;
-    const bufferSize = c.sampleRate * 0.35;
+    const bufferSize = Math.floor(c.sampleRate * 0.36);
     const buffer = c.createBuffer(1, bufferSize, c.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -100,10 +121,10 @@ window.RacingAudio = (function () {
     noise.buffer = buffer;
     const filter = c.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 320;
+    filter.frequency.value = 340;
     const g = c.createGain();
     g.gain.setValueAtTime(0.28, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.36);
     noise.connect(filter);
     filter.connect(g);
     g.connect(c.destination);
@@ -111,19 +132,85 @@ window.RacingAudio = (function () {
   }
 
   function playImpact() {
+    playCrash(0.45);
+  }
+
+  function playCrash(intensity) {
     const c = ensureCtx();
     if (!c) return;
+    const amp = Math.max(0.25, Math.min(1.0, intensity || 0.6));
+    const now = c.currentTime;
+
+    // Low metal thud
     const osc = c.createOscillator();
     const g = c.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(140, c.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(42, c.currentTime + 0.14);
-    g.gain.setValueAtTime(0.18, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.15);
+    osc.frequency.setValueAtTime(135 + amp * 45, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+    g.gain.setValueAtTime(0.16 * amp, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     osc.connect(g);
     g.connect(c.destination);
-    osc.start();
-    osc.stop(c.currentTime + 0.15);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    // Metallic crunch / scrape burst
+    const dur = 0.14 + amp * 0.16;
+    const bufLen = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, bufLen, c.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.065));
+    }
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 950 + amp * 600;
+    bp.Q.value = 1.2;
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0.20 * amp, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(c.destination);
+    src.start(now);
+  }
+
+  function playWeaponDeploy() {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(c.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  function playPurchase() {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    [523.25, 659.25, 783.99].forEach(function (freq, idx) {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t0 = now + idx * 0.055;
+      g.gain.setValueAtTime(0.09, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.15);
+    });
   }
 
   function playBeep(high) {
@@ -212,6 +299,9 @@ window.RacingAudio = (function () {
     playRocketLaunch,
     playExplosion,
     playImpact,
+    playCrash,
+    playWeaponDeploy,
+    playPurchase,
     playBeep,
     playDriftBoost,
     playNitroIgnite

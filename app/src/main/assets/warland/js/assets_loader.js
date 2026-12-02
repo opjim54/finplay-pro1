@@ -40,7 +40,11 @@ class BlenderAssetLoader {
         this._batchPreloadDone = false;
 
         // Canonical local bundle manifest covering 100% of bundled GLB models & animation packs
+        // Critical rigged characters & animations stream FIRST (optimised LOD GLBs: player 35k tris, bots 19k tris)
         this.assetManifest = {
+            anims_combat:        { path: 'assets/animations/anims_combat_pack.glb',      mobileBoot: true, critical: true },
+            char_freya:          { path: 'assets/models/character_freya_lite.glb',       mobileBoot: true, critical: true },
+            char_bot:            { path: 'assets/models/character_freya_bot.glb',        mobileBoot: true, critical: true },
             // Lightweight Props & Weapons (loaded on both mobile WebView & desktop)
             gloowall:            { path: 'assets/models/prop_gloowall.glb',              mobileBoot: true },
             tree_oak:            { path: 'assets/models/prop_tree_stylized.glb',         mobileBoot: true },
@@ -60,13 +64,12 @@ class BlenderAssetLoader {
             building_multistory: { path: 'assets/models/building_multistory.glb',        mobileBoot: true },
             building_townhouse:  { path: 'assets/models/building_tactical_townhouse.glb',mobileBoot: true },
             building_villa:      { path: 'assets/models/building_villa_terracotta.glb',  mobileBoot: true },
-            // Heavy Desktop-Only GLBs (skipped during mobile boot to prevent WebView OOM; procedural fallbacks used)
-            anims_combat:        { path: 'assets/animations/anims_combat_pack.glb',      mobileBoot: false },
-            char_freya:          { path: 'assets/models/character_freya_tactical.glb',   mobileBoot: false },
+            // Heavier desktop-only extras (mobile uses lightweight equivalents)
             building_modern:     { path: 'assets/models/building_modern_houses.glb',     mobileBoot: false },
             tree_oak_detailed:   { path: 'assets/models/prop_tree_oak_detailed.glb',     mobileBoot: false },
             gun_deagle:          { path: 'assets/models/gun_deagle.glb',                 mobileBoot: false }
         };
+        this._botMatCache = new Map();
     }
 
     _computeLocalAssetBaseUrl() {
@@ -419,20 +422,23 @@ class BlenderAssetLoader {
         let loadedCount = 0;
         let queueAborted = false;
 
+        const criticalPaths = new Set();
+        for (const [key, entry] of Object.entries(this.assetManifest)) {
+            if (entry.critical && modelFiles[key]) criticalPaths.add(modelFiles[key]);
+        }
+        let criticalDone = 0;
+
         const finishBoot = () => {
             if (!this.isLoaded) {
                 this.isLoaded = true;
-                if (this.isMobileWebView) {
-                    // Stop any slow trailing GLB decodes so main thread stays 100% dedicated to 60fps gameplay
-                    queueAborted = true;
-                }
                 console.log(`[BlenderLoader] Ready: ${loadedCount}/${uniqueEntries.length} local bundle GLBs (${Object.keys(this.models).length} aliases).`);
                 if (onComplete) onComplete();
             }
         };
 
-        const checkCompletion = () => {
+        const checkCompletion = (path) => {
             loadedCount++;
+            if (path && criticalPaths.has(path)) criticalDone++;
             if (typeof window.onWarLandLoadProgress === 'function') {
                 window.onWarLandLoadProgress(loadedCount, uniqueEntries.length);
             }
@@ -441,19 +447,24 @@ class BlenderAssetLoader {
             }
         };
 
-        // Snappy fast-start safety timeout (3.0s on mobile, 5.5s on desktop) so War Land NEVER hangs on boot
-        setTimeout(() => {
-            if (!this.isLoaded) {
-                console.warn("[BlenderLoader] Fast-starting game cleanly with loaded + procedural assets...");
+        // Safety: never hang boot. Start once characters are in (props keep streaming), or after a hard cap.
+        const bootStart = performance.now();
+        const bootPoll = setInterval(() => {
+            if (this.isLoaded) { clearInterval(bootPoll); return; }
+            const elapsed = performance.now() - bootStart;
+            const softCap = this.isMobileWebView ? 6000 : 5500;
+            if ((criticalDone >= criticalPaths.size && elapsed > softCap) || elapsed > 15000) {
+                clearInterval(bootPoll);
+                console.warn("[BlenderLoader] Fast-starting game; remaining props stream in the background.");
                 finishBoot();
             }
-        }, this.isMobileWebView ? 3000 : 5500);
+        }, 250);
 
         // Strictly sequential (1 GLB at a time) with per-model watchdog & GC yield to prevent Android WebView hangs
         let nextIdx = 0;
 
         const pumpQueue = () => {
-            if (queueAborted || nextIdx >= uniqueEntries.length) return;
+            if (nextIdx >= uniqueEntries.length) return;
             const [path, aliases] = uniqueEntries[nextIdx++];
             const primaryKey = aliases[0];
             const isFoliageOrRock = primaryKey.includes('tree') || primaryKey.includes('rock');
@@ -464,17 +475,17 @@ class BlenderAssetLoader {
 
             let settled = false;
             const perAssetWatchdog = setTimeout(() => {
-                if (settled || queueAborted) return;
+                if (settled) return;
                 settled = true;
                 console.warn(`[BlenderLoader] Timeout skipping slow asset ${path}`);
-                checkCompletion();
+                checkCompletion(path);
                 setTimeout(pumpQueue, 8);
-            }, this.isMobileWebView ? 2000 : 4000);
+            }, isAnimPack || isCharacter ? 12000 : (this.isMobileWebView ? 4000 : 5000));
 
             this.loader.load(
                 path,
                 (gltf) => {
-                    if (settled || queueAborted) return;
+                    if (settled) return;
                     settled = true;
                     clearTimeout(perAssetWatchdog);
                     if (isAnimPack) {
@@ -485,7 +496,7 @@ class BlenderAssetLoader {
                                 window.animationSystem.loadAnimationsFromGLB(gltf.animations, gltf.scene);
                             }
                         }
-                        checkCompletion();
+                        checkCompletion(path);
                         setTimeout(pumpQueue, 8);
                         return;
                     }
@@ -513,6 +524,12 @@ class BlenderAssetLoader {
                         }
                     });
 
+                    if (!hasSkinned && (primaryKey.startsWith('gun_') || primaryKey === 'parachute' || primaryKey === 'airdrop_crate' || primaryKey === 'gloowall' || isFoliageOrRock || primaryKey === 'watchtower' || primaryKey === 'container')) {
+                        try {
+                            const flat = this._flattenByMaterial(gltf.scene);
+                            if (flat !== gltf.scene) gltf.scene = flat;
+                        } catch (flatErr) { console.warn('[BlenderLoader] flatten skipped', primaryKey, flatErr); }
+                    }
                     gltf.scene.userData.hasSkinnedMesh = hasSkinned;
                     if (isCharacter && hasSkinned) {
                         this._captureRestBonePoses(gltf.scene);
@@ -527,21 +544,21 @@ class BlenderAssetLoader {
                     }
 
                     // If player already spawned with fallback before char_freya finished streaming, hot-swap!
-                    if (isCharacter && window.player && (!window.player.blenderModel || !window.player.blenderModel.userData.hasSkinnedMesh)) {
+                    if (primaryKey === 'char_freya' && window.player && (!window.player.blenderModel || !window.player.blenderModel.userData.hasSkinnedMesh)) {
                         const activeSkin = localStorage.getItem('warland_skin') || window.activeSkinId || 'freya';
                         window.player.applySkin(activeSkin);
                     }
 
-                    checkCompletion();
+                    checkCompletion(path);
                     setTimeout(pumpQueue, 12);
                 },
                 undefined,
                 (err) => {
-                    if (settled || queueAborted) return;
+                    if (settled) return;
                     settled = true;
                     clearTimeout(perAssetWatchdog);
                     console.warn(`[BlenderLoader] Skip/fallback for ${path}:`, err);
-                    checkCompletion();
+                    checkCompletion(path);
                     setTimeout(pumpQueue, 8);
                 }
             );
@@ -674,6 +691,122 @@ class BlenderAssetLoader {
         });
     }
 
+    // Collapses a static multi-mesh GLB (guns, props) into one mesh per material => 1-3 draw calls instead of 10-25
+    _flattenByMaterial(root) {
+        let skinned = false;
+        root.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
+        if (skinned) return root;
+        root.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+        const buckets = new Map();
+        const m = new THREE.Matrix4();
+        const nm = new THREE.Matrix3();
+        const v = new THREE.Vector3();
+        let meshCount = 0;
+        root.traverse((o) => {
+            if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+            meshCount++;
+            const g = o.geometry;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            const groups = (Array.isArray(o.material) && g.groups && g.groups.length) ? g.groups
+                : [{ start: 0, count: g.index ? g.index.count : g.attributes.position.count, materialIndex: 0 }];
+            m.multiplyMatrices(inv, o.matrixWorld);
+            for (const grp of groups) {
+                const mat = mats[grp.materialIndex || 0];
+                if (!mat) continue;
+                let b = buckets.get(mat);
+                if (!b) { b = { pos: [], nor: [], uv: [], idx: [], vcount: 0, cast: false }; buckets.set(mat, b); }
+                b.cast = b.cast || o.castShadow;
+                const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+                nm.getNormalMatrix(m);
+                const flip = m.determinant() < 0;
+                const base = b.vcount;
+                // copy the whole vertex range once per mesh+material (simple & safe)
+                for (let i = 0; i < P.count; i++) {
+                    v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(m);
+                    b.pos.push(v.x, v.y, v.z);
+                    if (N) { v.set(N.getX(i), N.getY(i), N.getZ(i)).applyMatrix3(nm).normalize(); b.nor.push(v.x, v.y, v.z); }
+                    else b.nor.push(0, 1, 0);
+                    if (U) b.uv.push(U.getX(i), U.getY(i)); else b.uv.push(0, 0);
+                }
+                b.vcount += P.count;
+                const end = grp.start + grp.count;
+                for (let i = grp.start; i < end; i += 3) {
+                    const a = (g.index ? g.index.getX(i) : i) + base;
+                    const c1 = (g.index ? g.index.getX(i + 1) : i + 1) + base;
+                    const c2 = (g.index ? g.index.getX(i + 2) : i + 2) + base;
+                    b.idx.push(a, flip ? c2 : c1, flip ? c1 : c2);
+                }
+            }
+        });
+        if (meshCount <= buckets.size) return root;
+        const out = new THREE.Group();
+        out.name = root.name;
+        out.userData = root.userData;
+        for (const [mat, b] of buckets) {
+            const geom = new THREE.BufferGeometry();
+            geom.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+            geom.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+            geom.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+            geom.setIndex(b.vcount > 65535 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+            geom.computeBoundingSphere();
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.castShadow = b.cast;
+            mesh.receiveShadow = !this.isMobileWebView;
+            out.add(mesh);
+        }
+        return out;
+    }
+
+    // Deep clone that re-binds every SkinnedMesh to the cloned bones (equivalent of SkeletonUtils.clone)
+    _cloneSkinned(source) {
+        const sourceLookup = new Map();
+        const cloneLookup = new Map();
+        const clone = source.clone();
+        const walk = (a, b) => {
+            sourceLookup.set(b, a);
+            cloneLookup.set(a, b);
+            for (let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]);
+        };
+        walk(source, clone);
+        clone.traverse((node) => {
+            if (!node.isSkinnedMesh) return;
+            const src = sourceLookup.get(node);
+            const srcBones = src.skeleton.bones;
+            node.skeleton = src.skeleton.clone();
+            node.bindMatrix.copy(src.bindMatrix);
+            node.skeleton.bones = srcBones.map((b) => cloneLookup.get(b));
+            node.bind(node.skeleton, node.bindMatrix);
+        });
+        return clone;
+    }
+
+    // Outfit tint per bot archetype; materials are cloned once per archetype and shared (few shader programs)
+    _applyBotOutfit(rig, charType) {
+        const key = (charType || 'freya').toLowerCase();
+        let cache = this._botMatCache.get(key);
+        if (!cache) { cache = new Map(); this._botMatCache.set(key, cache); }
+        const pal = this._resolveCharPalette(key);
+        const tint = pal.outfitTint ? new THREE.Color(pal.outfitTint) : null;
+        const clothing = ['top', 'skirt', 'cap', 'stocking', 'under', 'vest', 'armor', 'cloth', 'jacket'];
+        rig.traverse((n) => {
+            if (!n.isMesh || !n.material) return;
+            const apply = (m) => {
+                if (!m) return m;
+                const name = (m.name || '').toLowerCase();
+                if (!tint || !clothing.some(k => name.includes(k))) return m;
+                let cm = cache.get(m.uuid);
+                if (!cm) {
+                    cm = m.clone();
+                    cm.color.copy(m.color).lerp(tint, 0.55);
+                    cache.set(m.uuid, cm);
+                }
+                return cm;
+            };
+            n.material = Array.isArray(n.material) ? n.material.map(apply) : apply(n.material);
+        });
+    }
+
     createCharacterInstance(charType, options = {}) {
         const preferSkinned = !!(options && options.preferSkinned);
 
@@ -695,6 +828,39 @@ class BlenderAssetLoader {
             wrapper.userData.isArticulatedOperative = false;
             wrapper.userData.characterKey = charType || 'freya';
             return wrapper;
+        }
+
+        // 1b. Real rigged character for AI bots: skinned clone of the optimised bot LOD with per-archetype outfit tint
+        const botSrc = this.models['char_bot'];
+        if (!preferSkinned && options.allowSkinned !== false && botSrc && botSrc.userData.hasSkinnedMesh && typeof THREE.SkinnedMesh !== 'undefined') {
+            try {
+                const rig = this._cloneSkinned(botSrc);
+                rig.position.set(0, 0, 0);
+                rig.rotation.set(0, 0, 0);
+                rig.scale.set(1, 1, 1);
+                rig.userData.restBonePoses = botSrc.userData.restBonePoses;
+                rig.userData.hasSkinnedMesh = true;
+                this._applyBotOutfit(rig, charType);
+                rig.traverse((n) => {
+                    if (n.isSkinnedMesh) {
+                        n.frustumCulled = true;
+                        n.castShadow = false;
+                        if (n.geometry && !n.geometry.boundingSphere) n.geometry.computeBoundingSphere();
+                        if (n.geometry && n.geometry.boundingSphere && !n.geometry.userData.inflated) {
+                            n.geometry.boundingSphere.radius *= 1.6; // animated poses stay inside
+                            n.geometry.userData.inflated = true;
+                        }
+                    }
+                });
+                const wrapper = this._wrapAndGround(rig, 1.76, null, true);
+                wrapper.name = `RiggedBot_${charType || 'freya'}`;
+                wrapper.userData.hasSkinnedMesh = true;
+                wrapper.userData.isArticulatedOperative = false;
+                wrapper.userData.characterKey = charType || 'freya';
+                return wrapper;
+            } catch (e) {
+                console.warn('[BlenderLoader] Skinned bot clone failed, using operative fallback', e);
+            }
         }
 
         // 2. Sleek Sculpted Non-Blocky 11-Joint Humanoid Operative (60fps Zero-OOM for Mobile WebView & AI Bots)
