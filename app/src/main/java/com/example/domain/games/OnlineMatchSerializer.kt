@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Compact, deterministic state serialization for real-time Firestore online multiplayer
- * across FinPlay Pro arena games.
+ * across FynPlay Pro arena games.
  */
 object OnlineMatchSerializer {
     private val json = Json {

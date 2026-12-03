@@ -584,7 +584,7 @@ class AppUpdateDownloadService : Service() {
         val notification = NotificationCompat.Builder(this, NotificationHelper.CHANNEL_UPDATE_COMPLETE)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Download Complete!")
-            .setContentText("Tap to Install FinPlay Pro v$versionName")
+            .setContentText("Tap to Install FynPlay Pro v$versionName")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingInstall)

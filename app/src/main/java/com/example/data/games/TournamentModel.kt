@@ -27,7 +27,7 @@ enum class TournamentGameType(val wireValue: String, val displayName: String) {
     SNAKES_LADDERS("SNAKES_LADDERS", "Crown Conquest 3D"),
     FRUIT_SLASH("FRUIT_SLASH", "Fruit Slash 3D"),
     WAR_LAND("WAR_LAND", "WarLand 3D"),
-    STRIKE_ARENA("STRIKE_ARENA", "FinPlay Strike Arena"),
+    STRIKE_ARENA("STRIKE_ARENA", "FynPlay Strike Arena"),
     CAR_RACING("CAR_RACING", "Apex Fury 3D Racing");
 
     companion object {
@@ -68,7 +68,7 @@ enum class TournamentStatus(val wireValue: String) {
  * - [startTime]: Native Firestore [Timestamp] when the tournament begins
  * - [gameType]: Game type wire value (e.g. `LUDO`, `FREE_FIRE`, `CHESS`)
  *
- * Extended fields retain full compatibility with the FinPlay Pro Live Tournament Hub
+ * Extended fields retain full compatibility with the FynPlay Pro Live Tournament Hub
  * (multi-rank prizes, Room ID/Password vault, map banners, and local Room mirror ID).
  */
 @Keep
@@ -172,7 +172,7 @@ data class Tournament(
         val resolvedStartMs = resolvedStartTs.toDate().time.coerceAtLeast(0L)
 
         val fields = mutableMapOf<String, Any>(
-            "title" to title.trim().ifBlank { "FinPlay Tournament" }.take(120),
+            "title" to title.trim().ifBlank { "FynPlay Tournament" }.take(120),
             "gameType" to normalizedGameType,
             "entryFee" to entryFee.coerceIn(0.0, 100_000.0),
             "prizePool" to prizePool.coerceIn(0.0, 10_000_000.0),
@@ -459,7 +459,7 @@ data class TournamentLeaderboardEntry(
 
     fun toFirestoreCreateMap(): Map<String, Any> = mapOf(
         "userId" to userId.trim().take(128),
-        "displayName" to displayName.trim().ifBlank { "FinPlay Warrior" }.take(64),
+        "displayName" to displayName.trim().ifBlank { "FynPlay Warrior" }.take(64),
         "avatarId" to avatarId.trim().ifBlank { "avatar_monarch" }.take(64),
         "matchPoints" to matchPoints.coerceIn(0L, 5000L),
         "matchesPlayed" to matchesPlayed.coerceIn(0, 5),
@@ -473,7 +473,7 @@ data class TournamentLeaderboardEntry(
     fun toFirestoreUpdateMap(): Map<String, Any> {
         val safeMatches = matchesPlayed.coerceIn(0, 100_000)
         return mapOf(
-            "displayName" to displayName.trim().ifBlank { "FinPlay Warrior" }.take(64),
+            "displayName" to displayName.trim().ifBlank { "FynPlay Warrior" }.take(64),
             "avatarId" to avatarId.trim().ifBlank { "avatar_monarch" }.take(64),
             "matchPoints" to matchPoints.coerceIn(0L, 10_000_000L),
             "matchesPlayed" to safeMatches,

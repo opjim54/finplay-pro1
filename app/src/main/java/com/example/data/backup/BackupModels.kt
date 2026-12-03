@@ -135,7 +135,7 @@ data class DriveBackupHistoryItem(
     val modifiedTimeIso: String = "",
     val modifiedAtMillis: Long = 0L,
     val sizeBytes: Long = 0L,
-    val folderName: String = "FinPlay Pro Backups",
+    val folderName: String = "FynPlay Pro Backups",
     val encrypted: Boolean = false,
     val isLegacy: Boolean = false
 )

@@ -28,7 +28,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("FinPlay Pro", appName)
+    assertEquals("FynPlay Pro", appName)
   }
 
   @Test
@@ -36,7 +36,7 @@ class ExampleRobolectricTest {
     val bn = stringsFor(AppLanguage.BANGLA)
     val en = stringsFor(AppLanguage.ENGLISH)
     assertTrue(bn.appTitle.isNotBlank())
-    assertEquals("FinPlay Pro", en.appTitle)
+    assertEquals("FynPlay Pro", en.appTitle)
     assertEquals("Home", en.navDashboard)
   }
 

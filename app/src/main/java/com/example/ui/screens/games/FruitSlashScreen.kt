@@ -82,13 +82,6 @@ fun FruitSlashScreen(
         currentOnExit()
     }
 
-    val bridge: FruitSlashWebBridge = remember<FruitSlashWebBridge> {
-        FruitSlashWebBridge(
-            getOnRecordMatch = { currentOnRecordMatch },
-            getOnExit = { currentOnExit }
-        )
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -118,7 +111,13 @@ fun FruitSlashScreen(
                         mediaPlaybackRequiresUserGesture = false
                     }
 
-                    addJavascriptInterface(bridge, "AndroidBridge")
+                    addJavascriptInterface(
+                        FruitSlashWebBridge(
+                            getOnRecordMatch = { currentOnRecordMatch },
+                            getOnExit = { currentOnExit }
+                        ),
+                        "AndroidBridge"
+                    )
 
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {

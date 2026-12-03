@@ -82,7 +82,7 @@ class NotesAlertsAndStylishToolsTest {
         assertTrue("Expected at least 30 kaomoji/art pieces", StylishTextEngine.kaomojiAndArt.size >= 30)
         assertTrue("Expected at least 24 name builder decorations", StylishTextEngine.leftRightDecorations.size >= 24)
 
-        val samples = listOf("FinPlay Pro 2026", "বাংলা টেক্সট 123", "")
+        val samples = listOf("FynPlay Pro 2026", "বাংলা টেক্সট 123", "")
         fonts.forEach { preset ->
             samples.forEach { sample ->
                 val out = preset.transform(sample)

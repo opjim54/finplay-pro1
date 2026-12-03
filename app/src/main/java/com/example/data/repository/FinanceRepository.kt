@@ -427,7 +427,7 @@ class FinanceRepository(private val context: Context) {
     /**
      * Same-APK Hardened Dual Login (Zero-Plaintext PBKDF2-HMAC-SHA256 + Brute-Force Lockout):
      * - Verifies encrypted Secret Admin Username & Password digests off the Main thread without any plaintext keys in bytecode.
-     * - Regular users authenticate cleanly into the FinPlay Pro user experience.
+     * - Regular users authenticate cleanly into the FynPlay Pro user experience.
      */
     suspend fun authenticateUserOrSecretAdmin(
         username: String,
@@ -1997,12 +1997,12 @@ class FinanceRepository(private val context: Context) {
             return@withLock DriveSyncResult.Error(offlineMsg)
         }
 
-        BackupProgressTracker.start(BackupPhase.PREPARING, "Preparing FinPlay Pro backup snapshot...")
+        BackupProgressTracker.start(BackupPhase.PREPARING, "Preparing FynPlay Pro backup snapshot...")
         if (postNotifications) {
             NotificationHelper.postBackupProgressNotification(
                 context = context,
                 percent = 0,
-                statusText = "Preparing FinPlay Pro backup...",
+                statusText = "Preparing FynPlay Pro backup...",
                 isIndeterminate = true
             )
         }
@@ -2069,7 +2069,7 @@ class FinanceRepository(private val context: Context) {
             }.getOrNull()
         }
 
-        // 1. Primary REAL Google Drive upload (FinPlay Pro Backups folder + real byte progress)
+        // 1. Primary REAL Google Drive upload (FynPlay Pro Backups folder + real byte progress)
         val driveResult = driveClient.uploadVersionedBackup(
             archiveBytes = encoded.archiveBytes,
             fileName = fileName,
@@ -2378,7 +2378,7 @@ class FinanceRepository(private val context: Context) {
             return decodePayloadToInspectOutcome(
                 rawPayload = vaultRec.payloadJson,
                 fileId = fileId,
-                fileName = fileName.ifBlank { "FinPlayPro_CloudVault_Backup.fpb" },
+                fileName = fileName.ifBlank { "FynPlayPro_CloudVault_Backup.fpb" },
                 modifiedTime = modifiedTimeIso ?: DateTimeUtil.formatDateTime(vaultRec.updatedAtMillis),
                 email = vaultRec.email.ifBlank { state.connectedGmail.ifBlank { null } },
                 passphrase = passphrase
@@ -2456,7 +2456,7 @@ class FinanceRepository(private val context: Context) {
                 return DriveBackupPreview(
                     email = vaultRecord.email.ifBlank { state.connectedGmail.ifBlank { null } },
                     fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRecord.docId}",
-                    fileName = "FinPlayPro_CloudVault_Latest.fpb",
+                    fileName = "FynPlayPro_CloudVault_Latest.fpb",
                     modifiedTime = DateTimeUtil.formatDateTime(vaultRecord.updatedAtMillis),
                     sizeBytes = vaultRecord.payloadJson.toByteArray(Charsets.UTF_8).size.toLong(),
                     encrypted = decoded?.manifest?.encrypted ?: false,
@@ -2520,7 +2520,7 @@ class FinanceRepository(private val context: Context) {
                         modifiedTime = DateTimeUtil.formatDateTime(vaultRecord.updatedAtMillis),
                         fileId = "${CloudBackupVaultRepository.VAULT_FILE_ID_PREFIX}${vaultRecord.docId}",
                         channelLabel = "Google Cloud Drive Vault",
-                        fileName = "FinPlayPro_CloudVault_Latest.fpb"
+                        fileName = "FynPlayPro_CloudVault_Latest.fpb"
                     )
                 },
                 onFailure = { err -> DriveRestoreResult.Error(err.localizedMessage ?: "Restore failed") }

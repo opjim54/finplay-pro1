@@ -1,5 +1,5 @@
 /**
- * FinPlay Strike Arena — Main 2D Jetpack Shooter Engine (60 FPS Canvas + Multi-Touch + AI + 6-Player Sync)
+ * FynPlay Strike Arena — Main 2D Jetpack Shooter Engine (60 FPS Canvas + Multi-Touch + AI + 6-Player Sync)
  *
  * Implements:
  * - 60Hz 2D Jetpack & Platform Physics (gravity, horizontal acceleration, friction, jump, crouch,
@@ -101,7 +101,7 @@ window.StrikeGameEngine = (function () {
 
   function loadSavedLoadout() {
     try {
-      const raw = localStorage.getItem('finplay_strike_loadout_v1');
+      const raw = localStorage.getItem('fynplay_strike_loadout_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
         return Object.assign({}, window.StrikeArsenal.DEFAULT_LOADOUT, parsed, {
@@ -118,7 +118,7 @@ window.StrikeGameEngine = (function () {
 
   function saveLoadout() {
     try {
-      localStorage.setItem('finplay_strike_loadout_v1', JSON.stringify(localLoadout));
+      localStorage.setItem('fynplay_strike_loadout_v1', JSON.stringify(localLoadout));
     } catch (_) {}
     renderCustomizationPreview();
   }
@@ -166,7 +166,7 @@ window.StrikeGameEngine = (function () {
     initialized = true;
     bootData = bootData || {};
     localPlayerId = bootData.playerId || 'p_' + Math.floor(1000 + Math.random() * 8999);
-    localPlayerName = bootData.playerName || localStorage.getItem('finplay_custom_player_name') || 'Commando';
+    localPlayerName = bootData.playerName || localStorage.getItem('fynplay_custom_player_name') || 'Commando';
     if (typeof bootData.nameChangeCards === 'number') {
       localNameChangeCards = bootData.nameChangeCards;
     }
@@ -4421,7 +4421,7 @@ window.StrikeGameEngine = (function () {
     if (newName && String(newName).trim()) {
       localPlayerName = String(newName).trim();
       try {
-        localStorage.setItem('finplay_custom_player_name', localPlayerName);
+        localStorage.setItem('fynplay_custom_player_name', localPlayerName);
       } catch (_) {}
     }
     if (typeof cardCount === 'number') {

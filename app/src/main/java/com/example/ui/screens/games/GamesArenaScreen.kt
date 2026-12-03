@@ -2,10 +2,6 @@ package com.example.ui.screens.games
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -25,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,13 +29,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,6 +102,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -157,26 +158,7 @@ private fun gameCategoryOf(game: ArenaGameId): AllGamesCategory = when (game) {
     ArenaGameId.WAR_LAND, ArenaGameId.FRUIT_SLASH, ArenaGameId.STRIKE_ARENA, ArenaGameId.CAR_RACING -> AllGamesCategory.ACTION
 }
 
-private data class ArenaGameVisuals(
-    val icon: ImageVector,
-    val gradient: List<Color>
-)
-
-private fun visualsFor(game: ArenaGameId, royal: MidnightRoyalColors): ArenaGameVisuals = when (game) {
-    ArenaGameId.LUDO -> ArenaGameVisuals(Icons.Default.Casino, listOf(royal.heroStart, royal.success))
-    ArenaGameId.SNAKES_LADDERS -> ArenaGameVisuals(Icons.Default.Casino, listOf(royal.heroStart, royal.primary))
-    ArenaGameId.CARROM -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.gold))
-    ArenaGameId.BALL_POOL -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.success))
-    ArenaGameId.SHOLO_GUTI -> ArenaGameVisuals(Icons.Default.GridOn, listOf(royal.heroStart, royal.gold))
-    ArenaGameId.CHESS -> ArenaGameVisuals(Icons.Default.GridOn, listOf(royal.heroStart, royal.primary))
-    ArenaGameId.CONNECT_FOUR -> ArenaGameVisuals(Icons.Default.ViewColumn, listOf(royal.heroStart, royal.gold))
-    ArenaGameId.FRUIT_SLASH -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.success))
-    ArenaGameId.WAR_LAND -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.primary))
-    ArenaGameId.STRIKE_ARENA -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.success))
-    ArenaGameId.CAR_RACING -> ArenaGameVisuals(Icons.Default.SportsEsports, listOf(royal.heroStart, royal.gold))
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GamesArenaScreen(
     leaderboard: List<GameLeaderboardEntity> = emptyList(),
@@ -968,27 +950,25 @@ fun GamesArenaScreen(
                 return@Box
             }
 
-            // 2. Hub Tabs or Active Offline/Tournament Game with Shared Element Transitions
-            SharedTransitionLayout(
+            // 2. Hub Tabs or Active Offline/Tournament Game with crisp smooth transitions
+            BoxWithConstraints(
                 modifier = Modifier
-                    .widthIn(max = 680.dp)
+                    .widthIn(max = 720.dp)
                     .fillMaxSize()
             ) {
+                val cardColumnCount = if (maxWidth >= 560.dp) 3 else 2
                 AnimatedContent(
                     targetState = activeGame,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(260)) + scaleIn(
-                            initialScale = 0.94f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )) togetherWith (fadeOut(animationSpec = tween(180)) + scaleOut(
-                            targetScale = 0.96f,
-                            animationSpec = tween(180)
+                        (fadeIn(animationSpec = tween(200)) + scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = tween(220)
+                        )) togetherWith (fadeOut(animationSpec = tween(150)) + scaleOut(
+                            targetScale = 0.98f,
+                            animationSpec = tween(150)
                         ))
                     },
-                    label = "games_arena_shared_content",
+                    label = "games_arena_content",
                     modifier = Modifier.fillMaxSize()
                 ) { current ->
                     when (current) {
@@ -1327,14 +1307,90 @@ fun GamesArenaScreen(
                                             )
                                         }
 
+                                        // ---- FEATURED SPOTLIGHT CAROUSEL (TOP 4 FLAGSHIP GAMES) ----
+                                        if (selectedGameCategory == AllGamesCategory.ALL && searchQuery.isBlank()) {
+                                            item(key = "featured_spotlight_carousel") {
+                                                val featuredGames = remember {
+                                                    listOf(
+                                                        ArenaGameId.WAR_LAND,
+                                                        ArenaGameId.CAR_RACING,
+                                                        ArenaGameId.STRIKE_ARENA,
+                                                        ArenaGameId.LUDO
+                                                    )
+                                                }
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.AutoAwesome,
+                                                                contentDescription = null,
+                                                                tint = royal.gold,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Text(
+                                                                text = if (gStrings.isBn) "🔥 হট ও ফিচার্ড গেমস" else "🔥 FEATURED ARENA",
+                                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                                    fontWeight = FontWeight.ExtraBold
+                                                                ),
+                                                                color = royal.textPrimary
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = if (gStrings.isBn) "ট্যাপ করেই খেলুন" else "Swipe & Play",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = royal.gold,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+
+                                                    LazyRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                        contentPadding = PaddingValues(horizontal = 2.dp)
+                                                    ) {
+                                                        items(featuredGames, key = { "feat_${it.name}" }) { game ->
+                                                            FeaturedSpotlightGameCard(
+                                                                game = game,
+                                                                seatStatus = liveSeatStatuses[game.name],
+                                                                gStrings = gStrings,
+                                                                onPlay = {
+                                                                    GameSoundEngine.play(GameSoundEffect.TAP)
+                                                                    if (isDeviceRestricted) {
+                                                                        onShowSecurityDetails()
+                                                                    } else {
+                                                                        onRefreshLiveSeats()
+                                                                        tierPickerGame = game
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         // ---- ALL GAMES SECTION HEADER + SEARCH + CATEGORY PILLS ----
                                         item(key = "all_games_premium_header") {
                                             val totalCount = ArenaGameId.entries.size
                                             Surface(
-                                                shape = RoundedCornerShape(18.dp),
+                                                shape = RoundedCornerShape(20.dp),
                                                 color = royal.surfaceCard,
-                                                border = BorderStroke(1.dp, royal.borderDefault),
-                                                shadowElevation = if (royal.isDark) 0.dp else 1.5.dp,
+                                                border = BorderStroke(
+                                                    width = 1.dp,
+                                                    brush = Brush.linearGradient(
+                                                        listOf(royal.gold.copy(alpha = 0.4f), royal.borderDefault)
+                                                    )
+                                                ),
+                                                shadowElevation = if (royal.isDark) 2.dp else 1.5.dp,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Column(
@@ -1346,17 +1402,17 @@ fun GamesArenaScreen(
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Column {
+                                                        Column(modifier = Modifier.weight(1f)) {
                                                             Text(
-                                                                text = if (gStrings.isBn) "✦ সব গেম (ALL GAMES)" else "✦ ALL GAMES",
+                                                                text = if (gStrings.isBn) "✦ গেম কার্ড গ্যালারি (ALL GAMES)" else "✦ GAME CARD ARENA",
                                                                 style = MaterialTheme.typography.titleMedium.copy(
                                                                     fontWeight = FontWeight.ExtraBold
                                                                 ),
                                                                 color = royal.textPrimary
                                                             )
                                                             Text(
-                                                                text = if (gStrings.isBn) "যেকোনো গেমে ট্যাপ করলেই Play & Earn স্লট ওপেন হবে"
-                                                                else "Tap any game to open Play & Earn slots & pro modes",
+                                                                text = if (gStrings.isBn) "যেকোনো গেম কার্ডে ট্যাপ করলেই Play & Earn স্লট ওপেন হবে"
+                                                                else "Tap any game card to launch Play & Earn or Free Modes",
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = royal.textSecondary
                                                             )
@@ -1425,30 +1481,88 @@ fun GamesArenaScreen(
                                             }
                                         }
 
-                                        items(filteredArenaGames, key = { it.name }) { game ->
-                                            val seatStatus = liveSeatStatuses[game.name]
-                                            ArenaGameMenuCard(
-                                                game = game,
-                                                stats = leaderboardById[game.name],
-                                                selectedEntryFee = selectedEntryFee,
-                                                seatStatus = seatStatus,
-                                                gStrings = gStrings,
-                                                sharedTransitionScope = this@SharedTransitionLayout,
-                                                animatedVisibilityScope = this@AnimatedContent,
-                                                onPlay = {
-                                                    GameSoundEngine.play(GameSoundEffect.TAP)
-                                                    if (isDeviceRestricted) {
-                                                        onShowSecurityDetails()
-                                                    } else {
-                                                        onRefreshLiveSeats()
-                                                        tierPickerGame = game
+                                        if (filteredArenaGames.isEmpty()) {
+                                            item(key = "arena_empty_search") {
+                                                Surface(
+                                                    shape = RoundedCornerShape(20.dp),
+                                                    color = royal.surfaceCard,
+                                                    border = BorderStroke(1.dp, royal.borderDefault),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(24.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.SportsEsports,
+                                                            contentDescription = null,
+                                                            tint = royal.gold,
+                                                            modifier = Modifier.size(36.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (gStrings.isBn) "কোনো গেম খুঁজে পাওয়া যায়নি" else "No matching games found",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = royal.textPrimary
+                                                        )
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                searchQuery = ""
+                                                                selectedGameCategoryName = AllGamesCategory.ALL.name
+                                                            },
+                                                            border = BorderStroke(1.dp, royal.gold.copy(alpha = 0.6f))
+                                                        ) {
+                                                            Text(
+                                                                text = if (gStrings.isBn) "সব গেম দেখুন" else "Show All Games",
+                                                                color = royal.gold,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
                                                     }
-                                                },
-                                                onRules = {
-                                                    GameSoundEngine.play(GameSoundEffect.TAP)
-                                                    previewRulesGame = game
                                                 }
-                                            )
+                                            }
+                                        } else {
+                                            val gameRows = filteredArenaGames.chunked(cardColumnCount)
+                                            itemsIndexed(
+                                                items = gameRows,
+                                                key = { _, row -> row.joinToString("_") { it.name } }
+                                            ) { _, rowGames ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    rowGames.forEach { game ->
+                                                        val seatStatus = liveSeatStatuses[game.name]
+                                                        ArenaGameMenuCard(
+                                                            game = game,
+                                                            stats = leaderboardById[game.name],
+                                                            selectedEntryFee = selectedEntryFee,
+                                                            seatStatus = seatStatus,
+                                                            gStrings = gStrings,
+                                                            onPlay = {
+                                                                GameSoundEngine.play(GameSoundEffect.TAP)
+                                                                if (isDeviceRestricted) {
+                                                                    onShowSecurityDetails()
+                                                                } else {
+                                                                    onRefreshLiveSeats()
+                                                                    tierPickerGame = game
+                                                                }
+                                                            },
+                                                            onRules = {
+                                                                GameSoundEngine.play(GameSoundEffect.TAP)
+                                                                previewRulesGame = game
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                    repeat((cardColumnCount - rowGames.size).coerceAtLeast(0)) {
+                                                        Spacer(Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
                                         }
 
                                         item { Spacer(Modifier.height(24.dp)) }
@@ -1524,8 +1638,6 @@ fun GamesArenaScreen(
                                     entryFee = activeMatchFee,
                                     skillCharges = skillCharges,
                                     gStrings = gStrings,
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
                                     onUseSkill = { skillId, tipMsg ->
                                         onConsumeSkill(skillId) {
                                             GameSoundEngine.play(GameSoundEffect.SPECIAL)
@@ -1734,287 +1846,155 @@ fun GamesArenaScreen(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun ArenaGameMenuCard(
+private fun FeaturedSpotlightGameCard(
     game: ArenaGameId,
-    stats: GameLeaderboardEntity?,
-    selectedEntryFee: Double,
     seatStatus: FirestoreMultiplayerRepository.LiveGameSeatStatus? = null,
     gStrings: GameUiStrings,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    onPlay: () -> Unit,
-    onRules: () -> Unit
+    onPlay: () -> Unit
 ) {
     val royal = LocalMidnightRoyalColors.current
-    val visuals = visualsFor(game, royal)
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "menu_card_spring_${game.name}"
-    )
+    val bannerRes = gStrings.bannerResFor(game)
+    val iconRes = gStrings.iconResFor(game)
+    val darkVignette = Color(0xFF0A101E)
 
-    with(sharedTransitionScope) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = royal.surfaceCard,
-            border = BorderStroke(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(royal.gold.copy(alpha = 0.55f), royal.primary.copy(alpha = 0.45f))
-                )
-            ),
-            shadowElevation = if (royal.isDark) 4.dp else 3.dp,
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = royal.surfaceCard,
+        border = BorderStroke(
+            width = 1.4.dp,
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFF5C76A), Color(0xFF38BDF8), Color(0xFFD9A23D))
+            )
+        ),
+        shadowElevation = if (royal.isDark) 6.dp else 3.dp,
+        modifier = Modifier
+            .width(232.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onPlay)
+            .testTag("featured_game_card_${game.name.lowercase()}")
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { scaleX = cardScale; scaleY = cardScale }
-                .sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "game_container_${game.name}"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    boundsTransform = { _, _ ->
-                        spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    }
-                )
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onPlay
-                )
-                .testTag("game_card_${game.name.lowercase()}")
+                .height(142.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val bannerRes = gStrings.bannerResFor(game)
-                val iconRes = gStrings.iconResFor(game)
-                val darkVignette = Color(0xFF0B1220)
+            Image(
+                painter = painterResource(bannerRes),
+                contentDescription = gStrings.gameTitle(game),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to darkVignette.copy(alpha = 0.18f),
+                                0.45f to darkVignette.copy(alpha = 0.56f),
+                                1.0f to darkVignette.copy(alpha = 0.96f)
+                            )
+                        )
+                    )
+            )
+
+            // Top badge row
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = darkVignette.copy(alpha = 0.80f),
+                    border = BorderStroke(1.dp, Color(0xFF22C58B).copy(alpha = 0.7f))
+                ) {
+                    val liveText = when {
+                        seatStatus != null && !seatStatus.multiplayerEnabled -> "🔴 Paused"
+                        seatStatus != null && seatStatus.activeSessions.any { !it.isFull } -> {
+                            val s = seatStatus.activeSessions.first { !it.isFull }
+                            "🟢 ${s.occupiedSeats}/${s.maxSeats} Live"
+                        }
+                        else -> "🔥 HOT"
+                    }
+                    Text(
+                        text = liveText,
+                        color = Color(0xFFA7F3D0),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFF5C76A).copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color(0xFFF5C76A).copy(alpha = 0.85f))
+                ) {
+                    Text(
+                        text = gStrings.gameBadge(game),
+                        color = Color(0xFFF5C76A),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            // Bottom icon + title + quick play pill
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(164.dp)
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.5.dp, Color(0xFFF5C76A), RoundedCornerShape(12.dp))
                 ) {
                     Image(
-                        painter = painterResource(bannerRes),
-                        contentDescription = gStrings.gameTitle(game),
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-
-                    // Cinematic Vignette over 3D Artwork for high contrast white text in both themes
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to darkVignette.copy(alpha = 0.22f),
-                                        0.48f to darkVignette.copy(alpha = 0.52f),
-                                        1.0f to darkVignette.copy(alpha = 0.94f)
-                                    )
-                                )
-                            )
-                    )
-
-                    // Top-Left Live Parallel Session Pill (Per-Game Player Cap)
-                    seatStatus?.let { status ->
-                        val paused = !status.multiplayerEnabled
-                        val pillColor = if (paused) Color(0xFFF05268) else Color(0xFF22C58B)
-                        val activeSess = status.activeSessions.firstOrNull { !it.isFull }
-                        val capLabel = "${status.sessionCapPerMatch}P"
-                        val pillText = when {
-                            paused -> "🔴 Paused"
-                            activeSess != null -> "🟢 S#${activeSess.sessionNumber}: ${activeSess.occupiedSeats}/${activeSess.maxSeats} • Next S#${status.nextOpenSessionNumber}"
-                            else -> "🟢 $capLabel Session #${status.nextOpenSessionNumber} Open"
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = darkVignette.copy(alpha = 0.80f),
-                            border = BorderStroke(1.dp, pillColor.copy(alpha = 0.65f)),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = pillText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (paused) Color(0xFFFCA5A5) else Color(0xFFA7F3D0),
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    // Top-Right Royal Gold Game Badge
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = darkVignette.copy(alpha = 0.82f),
-                        border = BorderStroke(1.dp, Color(0xFFF5C76A).copy(alpha = 0.78f)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            text = gStrings.gameBadge(game),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFFF5C76A),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    // Bottom Overlay: Realistic 3D Game Icon Squircle + Title + Subtitle
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .sharedElement(
-                                    state = rememberSharedContentState(key = "game_icon_${game.name}"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ ->
-                                        spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    }
-                                )
-                                .shadow(10.dp, RoundedCornerShape(16.dp))
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(
-                                    width = 2.dp,
-                                    brush = Brush.linearGradient(
-                                        listOf(Color(0xFFF5C76A), Color(0xFF258BFF), Color(0xFFD9A23D))
-                                    ),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                        ) {
-                            Image(
-                                painter = painterResource(iconRes),
-                                contentDescription = "${gStrings.gameTitle(game)} Icon",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = gStrings.gameTitle(game),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = Color(0xFFF8FAFC),
-                                maxLines = 1,
-                                modifier = Modifier.sharedBounds(
-                                    sharedContentState = rememberSharedContentState(key = "game_title_${game.name}"),
-                                    animatedVisibilityScope = animatedVisibilityScope
-                                )
-                            )
-                            Text(
-                                text = gStrings.gameSubtitle(game),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD7E9FF),
-                                maxLines = 2
-                            )
-                        }
-                    }
                 }
-
-                // Bottom Action & Stats Strip
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = gStrings.gameTitle(game),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (gStrings.isBn) "প্লে অ্যান্ড আর্ন" else "Play & Earn",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFF5C76A),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFFF5C76A),
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    if ((stats != null && stats.gamesPlayed > 0) || (seatStatus != null && seatStatus.waitingPlayerNames.isNotEmpty() && !seatStatus.isServerBusy)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (stats != null && stats.gamesPlayed > 0) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "🏆 ${stats.highScore} pts",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = royal.gold
-                                    )
-                                    Text(
-                                        text = "• ${stats.winRatePercent().roundToInt()}% ${gStrings.winRateLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = royal.success
-                                    )
-                                }
-                            }
-                            if (seatStatus != null && seatStatus.waitingPlayerNames.isNotEmpty() && !seatStatus.isServerBusy) {
-                                Text(
-                                    text = "Live: ${seatStatus.waitingPlayerNames.take(2).joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = royal.textMuted,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onPlay,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = royal.primary,
-                                contentColor = royal.onPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("play_${game.name.lowercase()}_btn")
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (selectedEntryFee > 0.0) {
-                                    if (gStrings.isBn) "Play & Earn (৳${selectedEntryFee.toInt()})" else "Play & Earn (৳${selectedEntryFee.toInt()})"
-                                } else {
-                                    if (gStrings.isBn) "Play & Earn / খেলুন" else "Play & Earn"
-                                },
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onRules,
-                            border = BorderStroke(1.dp, royal.borderStrong),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = royal.textPrimary),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .height(44.dp)
-                                .testTag("rules_${game.name.lowercase()}_btn")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp), tint = royal.gold)
-                            Spacer(Modifier.width(4.dp))
-                            Text(gStrings.rules, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = gStrings.playNow,
+                            tint = Color(0xFF0A101E),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -2022,7 +2002,302 @@ private fun ArenaGameMenuCard(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun ArenaGameMenuCard(
+    game: ArenaGameId,
+    stats: GameLeaderboardEntity?,
+    selectedEntryFee: Double,
+    seatStatus: FirestoreMultiplayerRepository.LiveGameSeatStatus? = null,
+    gStrings: GameUiStrings,
+    onPlay: () -> Unit,
+    onRules: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val royal = LocalMidnightRoyalColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "menu_card_spring_${game.name}"
+    )
+
+    val bannerRes = gStrings.bannerResFor(game)
+    val iconRes = gStrings.iconResFor(game)
+    val darkVignette = Color(0xFF0B1220)
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = royal.surfaceCard,
+        border = BorderStroke(
+            width = 1.2.dp,
+            brush = Brush.linearGradient(
+                listOf(royal.gold.copy(alpha = 0.65f), royal.primary.copy(alpha = 0.45f), royal.borderDefault)
+            )
+        ),
+        shadowElevation = if (royal.isDark) 5.dp else 3.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = cardScale; scaleY = cardScale }
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onPlay
+            )
+            .testTag("game_card_${game.name.lowercase()}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card Artwork Cover + Floating 3D Icon + Status Pills
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(118.dp)
+            ) {
+                Image(
+                    painter = painterResource(bannerRes),
+                    contentDescription = gStrings.gameTitle(game),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to darkVignette.copy(alpha = 0.16f),
+                                    0.45f to darkVignette.copy(alpha = 0.48f),
+                                    1.0f to darkVignette.copy(alpha = 0.94f)
+                                )
+                            )
+                        )
+                )
+
+                // Top-Left Live Parallel Session Pill
+                val paused = seatStatus != null && !seatStatus.multiplayerEnabled
+                val pillColor = if (paused) Color(0xFFF05268) else Color(0xFF22C58B)
+                val activeSess = seatStatus?.activeSessions?.firstOrNull { !it.isFull }
+                val capLabel = "${seatStatus?.sessionCapPerMatch ?: FirestoreMultiplayerRepository.quickMatchSeatCap(game.name)}P"
+                val pillText = when {
+                    paused -> "🔴 Off"
+                    activeSess != null -> "🟢 ${activeSess.occupiedSeats}/${activeSess.maxSeats}"
+                    else -> "🟢 $capLabel"
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = darkVignette.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, pillColor.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = pillText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (paused) Color(0xFFFCA5A5) else Color(0xFFA7F3D0),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+
+                // Top-Right Royal Gold Game Badge
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = darkVignette.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, Color(0xFFF5C76A).copy(alpha = 0.78f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = gStrings.gameBadge(game),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFFF5C76A),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+
+                // Bottom-Left 3D Game Icon Medallion
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp, bottom = 8.dp)
+                        .size(42.dp)
+                        .shadow(8.dp, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            width = 1.6.dp,
+                            brush = Brush.linearGradient(
+                                listOf(Color(0xFFF5C76A), Color(0xFF258BFF))
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = "${gStrings.gameTitle(game)} Icon",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Bottom-Right High Score / Reward Tag
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = darkVignette.copy(alpha = 0.84f),
+                    border = BorderStroke(1.dp, Color(0xFFF5C76A).copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = 8.dp)
+                ) {
+                    Text(
+                        text = if (stats != null && stats.highScore > 0) {
+                            "🏆 ${stats.highScore}"
+                        } else {
+                            if (gStrings.isBn) "✦ আর্ন" else "✦ WIN"
+                        },
+                        color = Color(0xFFF5C76A),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            // Card Body: Title + Subtitle + Stats + Action Buttons
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = gStrings.gameTitle(game),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
+                    ),
+                    color = royal.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = gStrings.gameSubtitle(game),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        lineHeight = 14.sp,
+                        fontSize = 11.sp
+                    ),
+                    color = royal.textSecondary,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Compact Stats / Mode Highlight Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val statusTag = when {
+                        stats != null && stats.gamesPlayed > 0 ->
+                            "${stats.winRatePercent().roundToInt()}% ${gStrings.winRateLabel}"
+                        else -> if (gStrings.isBn) "১০০% ক্যাশব্যাক" else "100% Cashback"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = royal.successSoft
+                    ) {
+                        Text(
+                            text = statusTag,
+                            color = royal.success,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    if (seatStatus != null && seatStatus.waitingPlayerNames.isNotEmpty() && !seatStatus.isServerBusy) {
+                        Text(
+                            text = "● ${seatStatus.waitingPlayerNames.first()}",
+                            color = royal.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 72.dp)
+                        )
+                    }
+                }
+
+                // Bottom Action Row inside Card
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onPlay,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = royal.primary,
+                            contentColor = royal.onPrimary
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .testTag("play_${game.name.lowercase()}_btn")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (selectedEntryFee > 0.0) {
+                                "Play ৳${selectedEntryFee.toInt()}"
+                            } else {
+                                if (gStrings.isBn) "খেলুন" else "Play"
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onRules,
+                        border = BorderStroke(1.dp, royal.borderStrong),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = royal.gold),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("rules_${game.name.lowercase()}_btn")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = gStrings.rules,
+                            modifier = Modifier.size(18.dp),
+                            tint = royal.gold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ActiveGameHeroHeader(
     game: ArenaGameId,
@@ -2031,8 +2306,6 @@ private fun ActiveGameHeroHeader(
     entryFee: Double,
     skillCharges: Map<String, Int>,
     gStrings: GameUiStrings,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onUseSkill: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2046,107 +2319,82 @@ private fun ActiveGameHeroHeader(
     val recommendedSkill = PlayArmoryCatalog.itemById(recommendedSkillId)
     val chargeCount = skillCharges[recommendedSkillId] ?: 0
 
-    with(sharedTransitionScope) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = royal.surfaceCard,
-            border = BorderStroke(1.dp, royal.gold.copy(alpha = 0.55f)),
-            modifier = modifier
-                .fillMaxWidth()
-                .sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "game_container_${game.name}"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    boundsTransform = { _, _ ->
-                        spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    }
-                )
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = royal.surfaceCard,
+        border = BorderStroke(1.dp, royal.gold.copy(alpha = 0.55f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.5.dp, royal.gold, RoundedCornerShape(12.dp))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .sharedElement(
-                                state = rememberSharedContentState(key = "game_icon_${game.name}"),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = { _, _ ->
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                }
-                            )
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.5.dp, royal.gold, RoundedCornerShape(12.dp))
-                    ) {
-                        Image(
-                            painter = painterResource(iconRes),
-                            contentDescription = gStrings.gameTitle(game),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = gStrings.gameTitle(game),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = royal.textPrimary,
-                            modifier = Modifier.sharedBounds(
-                                sharedContentState = rememberSharedContentState(key = "game_title_${game.name}"),
-                                animatedVisibilityScope = animatedVisibilityScope
-                            )
-                        )
-                        Text(
-                            text = when {
-                                entryFee > 0.0 -> "🏆 ৳${entryFee.toInt()} Play & Earn (100% Cashback)"
-                                stats != null && stats.gamesPlayed > 0 ->
-                                    "${gStrings.highScoreLabel}: ${stats.highScore} • ${gStrings.winRateLabel}: ${stats.winRatePercent().roundToInt()}%"
-                                else -> gStrings.gameBadge(game)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = royal.gold
-                        )
-                    }
-                }
-
-                if (recommendedSkill != null && chargeCount > 0) {
-                    FilterChip(
-                        selected = true,
-                        onClick = {
-                            val tip = if (gStrings.isBn) {
-                                "${recommendedSkill.titleBn} চালু হয়েছে! ${recommendedSkill.descBn}"
-                            } else {
-                                "${recommendedSkill.titleEn} activated! ${recommendedSkill.descEn}"
-                            }
-                            onUseSkill(recommendedSkill.id, tip)
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = royal.success,
-                            selectedLabelColor = Color.White
-                        ),
-                        label = {
-                            Text(
-                                text = "${recommendedSkill.iconGlyph} x$chargeCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        },
-                        modifier = Modifier.testTag("active_game_use_skill_chip")
+                    Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = gStrings.gameTitle(game),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = gStrings.gameTitle(game),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = royal.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            entryFee > 0.0 -> "🏆 ৳${entryFee.toInt()} Play & Earn (100% Cashback)"
+                            stats != null && stats.gamesPlayed > 0 ->
+                                "${gStrings.highScoreLabel}: ${stats.highScore} • ${gStrings.winRateLabel}: ${stats.winRatePercent().roundToInt()}%"
+                            else -> gStrings.gameBadge(game)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = royal.gold
+                    )
+                }
+            }
+
+            if (recommendedSkill != null && chargeCount > 0) {
+                FilterChip(
+                    selected = true,
+                    onClick = {
+                        val tip = if (gStrings.isBn) {
+                            "${recommendedSkill.titleBn} চালু হয়েছে! ${recommendedSkill.descBn}"
+                        } else {
+                            "${recommendedSkill.titleEn} activated! ${recommendedSkill.descEn}"
+                        }
+                        onUseSkill(recommendedSkill.id, tip)
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = royal.success,
+                        selectedLabelColor = Color.White
+                    ),
+                    label = {
+                        Text(
+                            text = "${recommendedSkill.iconGlyph} x$chargeCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    modifier = Modifier.testTag("active_game_use_skill_chip")
+                )
             }
         }
     }

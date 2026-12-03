@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FinPlay Pro"
+rootProject.name = "FynPlay Pro"
 
 include(":app")

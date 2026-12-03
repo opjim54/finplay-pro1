@@ -851,7 +851,7 @@ fun AdminTournamentsAndBotsTab(
                                                 }
                                                 "SHOLO_GUTI" -> {
                                                     mode = "16 BEADS 1v1"
-                                                    title = "FinPlay Pro Sholo Guti Heritage Cup"
+                                                    title = "FynPlay Pro Sholo Guti Heritage Cup"
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
@@ -863,13 +863,13 @@ fun AdminTournamentsAndBotsTab(
                                                 }
                                                 "CARROM" -> {
                                                     mode = "CARROM 1v1"
-                                                    title = "FinPlay Pro Carrom 3D Grand Masters"
+                                                    title = "FynPlay Pro Carrom 3D Grand Masters"
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
                                                 "BALL_POOL" -> {
                                                     mode = "8-BALL 1v1"
-                                                    title = "FinPlay Pro 8-Ball Pool Championship"
+                                                    title = "FynPlay Pro 8-Ball Pool Championship"
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
@@ -881,7 +881,7 @@ fun AdminTournamentsAndBotsTab(
                                                 }
                                                 "SNAKES_LADDERS" -> {
                                                     mode = "3-HERO 64"
-                                                    title = "FinPlay Pro Crown Conquest Masters"
+                                                    title = "FynPlay Pro Crown Conquest Masters"
                                                     slots = "16"
                                                     perKill = "0"
                                                 }
@@ -899,7 +899,7 @@ fun AdminTournamentsAndBotsTab(
                                                 }
                                                 "STRIKE_ARENA" -> {
                                                     mode = "6P SQUAD"
-                                                    title = "FinPlay Strike Arena 6P Cup"
+                                                    title = "FynPlay Strike Arena 6P Cup"
                                                     slots = "24"
                                                     perKill = "8"
                                                 }
@@ -1397,7 +1397,7 @@ fun AdminTournamentsAndBotsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter winner's FinPlay username to auto-credit Winning Coins (withdrawable). This tournament will move to COMPLETED until a new ${target.gameCategory} match is launched.",
+                        "Enter winner's FynPlay username to auto-credit Winning Coins (withdrawable). This tournament will move to COMPLETED until a new ${target.gameCategory} match is launched.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(value = winnerUser, onValueChange = { winnerUser = it }, label = { Text("Winner Username") }, singleLine = true)

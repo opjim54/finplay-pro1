@@ -306,7 +306,7 @@ fun AppUpdateOverlay(
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
                         ) {
                             Text(
-                                text = "This update is mandatory to keep FinPlay Pro secure and fully compatible. Please update now to continue.",
+                                text = "This update is mandatory to keep FynPlay Pro secure and fully compatible. Please update now to continue.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(12.dp)
@@ -419,7 +419,7 @@ fun AppUpdateOverlay(
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
                                     Text(
-                                        text = "Android requires permission to install updates from FinPlay Pro. Tap below, toggle 'Allow from this source', and return — installation will resume automatically.",
+                                        text = "Android requires permission to install updates from FynPlay Pro. Tap below, toggle 'Allow from this source', and return — installation will resume automatically.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )

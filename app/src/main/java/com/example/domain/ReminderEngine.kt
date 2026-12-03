@@ -302,7 +302,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = runCatching {
-            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FinPlayPro:ExactReminderAlarm")?.apply {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FynPlayPro:ExactReminderAlarm")?.apply {
                 setReferenceCounted(false)
                 acquire(25_000L)
             }

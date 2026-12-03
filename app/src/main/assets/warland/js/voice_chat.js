@@ -449,7 +449,7 @@ class WarLandVoiceChatController {
         if (!this.sessionCtx.authenticated || !this.sessionCtx.idToken) {
             this.state = 'OFFLINE';
             this.renderControls();
-            this.showStatusBanner('Sign in with Google in FinPlay Arena to enable live Agora squad voice.', 'info');
+            this.showStatusBanner('Sign in with Google in FynPlay Arena to enable live Agora squad voice.', 'info');
             return;
         }
 

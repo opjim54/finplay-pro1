@@ -12,8 +12,8 @@ object PipraPayDefaults {
     const val PATH_VERIFY_PAYMENT_LEGACY = "/api/verify-payments"
     const val PATH_REFUND_PAYMENT = "/api/refund-payment"
     const val DEFAULT_CURRENCY = "BDT"
-    const val REDIRECT_SUCCESS_URL = "https://finplay.app.local/piprapay/success"
-    const val REDIRECT_CANCEL_URL = "https://finplay.app.local/piprapay/cancel"
+    const val REDIRECT_SUCCESS_URL = "https://fynplay.app.local/piprapay/success"
+    const val REDIRECT_CANCEL_URL = "https://fynplay.app.local/piprapay/cancel"
     const val API_KEY_PLACEHOLDER = "PIPRAPAY_API_KEY_DEFAULT_VALUE"
 }
 

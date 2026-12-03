@@ -29,6 +29,12 @@ class PipraPayConfigRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private fun firebaseAuthOrNull(): FirebaseAuth? = runCatching {
+        FirebaseAuth.getInstance()
+    }.getOrNull()
+
+    private fun isFirebaseAuthenticated(): Boolean = firebaseAuthOrNull()?.currentUser != null
+
     private fun firestoreOrNull(): FirebaseFirestore? = runCatching {
         val dbId = context.getString(R.string.firestore_database_id)
         FirebaseFirestore.getInstance(dbId)
@@ -67,37 +73,68 @@ class PipraPayConfigRepository(private val context: Context) {
 
     /**
      * Real-time Firestore listener so toggling Auto vs Manual in the Admin Panel updates
-     * every FinPlay Pro user device instantly.
+     * signed-in FynPlay Pro user devices instantly without unauthenticated launch errors.
      */
     fun observeGlobalConfig(): Flow<PipraPayGlobalConfig> = callbackFlow {
         trySend(loadLocalFallbackConfig())
 
         val db = firestoreOrNull()
-        if (db == null) {
+        val auth = firebaseAuthOrNull()
+        if (db == null || auth == null) {
             close()
             return@callbackFlow
         }
 
-        val registration = db.collection(COL_APP_CONFIG)
-            .document(DOC_PAYMENT_SETTINGS)
-            .addSnapshotListener { snap, err ->
-                if (err != null) {
-                    Log.d(TAG, "observeGlobalConfig notice: ${err.message}")
-                    return@addSnapshotListener
-                }
-                if (snap != null && snap.exists()) {
-                    val parsed = parseDocument(snap)
-                    saveLocalFallbackConfig(parsed)
-                    trySend(parsed)
-                } else {
-                    trySend(loadLocalFallbackConfig())
-                }
-            }
+        var snapshotRegistration: com.google.firebase.firestore.ListenerRegistration? = null
+        var listeningUid: String? = null
 
-        awaitClose { registration.remove() }
+        fun detachSnapshot() {
+            snapshotRegistration?.remove()
+            snapshotRegistration = null
+            listeningUid = null
+        }
+
+        fun attachSnapshotIfSignedIn(uid: String?) {
+            if (uid == null) {
+                detachSnapshot()
+                return
+            }
+            if (listeningUid == uid && snapshotRegistration != null) return
+            detachSnapshot()
+            listeningUid = uid
+            snapshotRegistration = db.collection(COL_APP_CONFIG)
+                .document(DOC_PAYMENT_SETTINGS)
+                .addSnapshotListener { snap, err ->
+                    if (err != null) {
+                        Log.d(TAG, "observeGlobalConfig notice: ${err.message}")
+                        return@addSnapshotListener
+                    }
+                    if (snap != null && snap.exists()) {
+                        val parsed = parseDocument(snap)
+                        saveLocalFallbackConfig(parsed)
+                        trySend(parsed)
+                    } else {
+                        trySend(loadLocalFallbackConfig())
+                    }
+                }
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            attachSnapshotIfSignedIn(firebaseAuth.currentUser?.uid)
+        }
+        auth.addAuthStateListener(authListener)
+        attachSnapshotIfSignedIn(auth.currentUser?.uid)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detachSnapshot()
+        }
     }
 
     suspend fun fetchLatestGlobalConfig(forceServer: Boolean = true): PipraPayGlobalConfig {
+        if (!isFirebaseAuthenticated()) {
+            return loadLocalFallbackConfig()
+        }
         val db = firestoreOrNull() ?: return loadLocalFallbackConfig()
         val ref = db.collection(COL_APP_CONFIG).document(DOC_PAYMENT_SETTINGS)
         val snap = runCatching {
@@ -134,7 +171,7 @@ class PipraPayConfigRepository(private val context: Context) {
         val docRef = db.collection(COL_APP_CONFIG).document(DOC_PAYMENT_SETTINGS)
         val existingSnap = runCatching { docRef.get(Source.SERVER).await() }.getOrNull()
         val createdAtVal: Any = existingSnap?.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
-        val adminEmail = user.email?.trim().orEmpty().ifBlank { "admin@finplay.local" }
+        val adminEmail = user.email?.trim().orEmpty().ifBlank { "admin@fynplay.local" }
 
         val payload = hashMapOf<String, Any>(
             "autoDepositEnabled" to autoDepositEnabled,
@@ -296,7 +333,7 @@ class PipraPayConfigRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "PipraPayConfigRepo"
-        private const val PREFS_NAME = "finplay_piprapay_store"
+        private const val PREFS_NAME = "fynplay_piprapay_store"
         const val COL_APP_CONFIG = "app_config"
         const val DOC_PAYMENT_SETTINGS = "payment_settings"
         const val SUBCOL_PIPRAPAY_DEPOSITS = "piprapay_deposits"

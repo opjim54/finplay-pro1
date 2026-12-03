@@ -629,7 +629,7 @@ fun OnlineRoomLiveScreen(
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            "Join my FinPlay Pro ${room.gameType} match for 3x Game Coins! Room Code: ${room.roomCode}"
+                                            "Join my FynPlay Pro ${room.gameType} match for 3x Game Coins! Room Code: ${room.roomCode}"
                                         )
                                     }
                                     runCatching { context.startActivity(Intent.createChooser(share, gStrings.shareCodeLabel)) }

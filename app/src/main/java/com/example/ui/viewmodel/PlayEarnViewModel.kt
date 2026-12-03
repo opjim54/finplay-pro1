@@ -45,8 +45,12 @@ import com.example.security.SecurityShield
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,6 +63,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class OnlineAuthProfile(
     val uid: String,
@@ -217,7 +222,7 @@ class PlayEarnViewModel(
     private val seenCloudBroadcastIds = mutableSetOf<String>()
     private val alertedPreMatchIds = mutableSetOf<Long>()
 
-    private val gamerPrefs = appContext.getSharedPreferences("finplay_gamer_profile", Context.MODE_PRIVATE)
+    private val gamerPrefs = appContext.getSharedPreferences("fynplay_gamer_profile", Context.MODE_PRIVATE)
     private val _customPlayerName = MutableStateFlow(
         gamerPrefs.getString("custom_player_name", "")?.trim().orEmpty()
     )
@@ -297,7 +302,7 @@ class PlayEarnViewModel(
             displayName = custom.takeIf { it.isNotBlank() }
                 ?: user.displayName?.takeIf { it.isNotBlank() }
                 ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
-                ?: "FinPlay Player",
+                ?: "FynPlay Player",
             email = user.email.orEmpty(),
             photoUrl = user.photoUrl?.toString()
         )
@@ -339,11 +344,23 @@ class PlayEarnViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    private val _securityAudit = MutableStateFlow(SecurityShield.runIntegrityAudit(context = appContext))
+    private val _securityAudit = MutableStateFlow(
+        SecurityShield.currentAuditOverrideForTesting() ?: SecurityAuditReport(
+            isDebuggerAttached = false,
+            isRootIndicatorFound = false,
+            isTestKeysBuild = false
+        )
+    )
     val securityAudit: StateFlow<SecurityAuditReport> = _securityAudit.asStateFlow()
 
     private val _securityRestrictionAlert = MutableStateFlow<SecurityAuditReport?>(null)
     val securityRestrictionAlert: StateFlow<SecurityAuditReport?> = _securityRestrictionAlert.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _securityAudit.value = SecurityShield.runIntegrityAudit(context = appContext)
+        }
+    }
 
     fun refreshSecurityAudit(): SecurityAuditReport {
         val latest = SecurityShield.runIntegrityAudit(context = appContext)
@@ -406,14 +423,19 @@ class PlayEarnViewModel(
 
     fun refreshLiveSeatStatuses() {
         viewModelScope.launch {
-            val map = mutableMapOf<String, FirestoreMultiplayerRepository.LiveGameSeatStatus>()
-            PlayWalletRepository.ALL_INBUILT_GAME_IDS.forEach { gid ->
-                val cfg = walletRepo.getBotConfigOnce(gid)
-                map[gid] = multiplayerRepo.fetchLiveSeatAvailability(
-                    gameType = gid,
-                    maxConcurrentSeats = cfg.maxConcurrentSeats,
-                    multiplayerEnabled = cfg.multiplayerEnabled
-                )
+            val map = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    PlayWalletRepository.ALL_INBUILT_GAME_IDS.map { gid ->
+                        async {
+                            val cfg = walletRepo.getBotConfigOnce(gid)
+                            gid to multiplayerRepo.fetchLiveSeatAvailability(
+                                gameType = gid,
+                                maxConcurrentSeats = cfg.maxConcurrentSeats,
+                                multiplayerEnabled = cfg.multiplayerEnabled
+                            )
+                        }
+                    }.awaitAll().toMap()
+                }
             }
             _liveSeatStatuses.value = map
         }

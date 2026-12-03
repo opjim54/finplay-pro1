@@ -67,7 +67,7 @@ import com.example.update.VersionUrlDiagnosticResult
  * - Version Check URL (default: https://jtblion.top/app/version.json)
  *
  * Changes save directly to Firestore (`app_config/update_settings`) with an immutable audit
- * history (`history/{entryId}`), propagating immediately to every FinPlay Pro device on launch.
+ * history (`history/{entryId}`), propagating immediately to every FynPlay Pro device on launch.
  */
 @Composable
 fun AdminUpdateSettingsTab(
@@ -229,7 +229,7 @@ fun AdminUpdateSettingsTab(
                                 )
                             }
                             Text(
-                                text = "Sign in with your authorized Admin Google account so your URL updates publish globally to every FinPlay Pro user.",
+                                text = "Sign in with your authorized Admin Google account so your URL updates publish globally to every FynPlay Pro user.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )

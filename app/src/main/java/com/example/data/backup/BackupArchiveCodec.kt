@@ -66,7 +66,7 @@ class BackupArchiveException(
 
 /**
  * Packages, compresses (GZIP), checksum-verifies (SHA-256), and optionally encrypts (AES-256-GCM
- * with PBKDF2-HMAC-SHA256 derived key) FinPlay Pro backups.
+ * with PBKDF2-HMAC-SHA256 derived key) FynPlay Pro backups.
  *
  * Security invariants:
  * - Never stores raw encryption keys or user passphrases inside the backup archive.
@@ -75,7 +75,8 @@ class BackupArchiveException(
  * - Verifies schema version and SHA-256 integrity checksum before returning decoded records.
  */
 object BackupArchiveCodec {
-    const val ARCHIVE_MAGIC = "FINPLAY_PRO_BACKUP"
+    const val ARCHIVE_MAGIC = "FYNPLAY_PRO_BACKUP"
+    private const val LEGACY_ARCHIVE_MAGIC = "FINPLAY_PRO_BACKUP"
     const val BACKUP_FORMAT_VERSION = 2
     const val CURRENT_DB_SCHEMA_VERSION = 10
     const val DEFAULT_KDF_ITERATIONS = 100_000
@@ -223,13 +224,14 @@ object BackupArchiveCodec {
 
     fun isV2Archive(rawPayload: String): Boolean {
         val trimmed = rawPayload.trimStart()
-        return trimmed.startsWith("{") && trimmed.contains("\"$ARCHIVE_MAGIC\"")
+        return trimmed.startsWith("{") &&
+            (trimmed.contains("\"$ARCHIVE_MAGIC\"") || trimmed.contains("\"$LEGACY_ARCHIVE_MAGIC\""))
     }
 
     fun inspectManifest(rawPayload: String): Result<BackupManifest> = runCatching {
         if (isV2Archive(rawPayload)) {
             val envelope = codecJson.decodeFromString(BackupArchiveEnvelope.serializer(), rawPayload)
-            if (envelope.magic != ARCHIVE_MAGIC) {
+            if (envelope.magic != ARCHIVE_MAGIC && envelope.magic != LEGACY_ARCHIVE_MAGIC) {
                 throw BackupArchiveException("INVALID_FORMAT", "Unrecognized backup archive header.")
             }
             envelope.manifest
@@ -280,7 +282,7 @@ object BackupArchiveCodec {
             throw BackupArchiveException("CORRUPT_BACKUP", "Backup archive structure is corrupted.", err)
         }
 
-        if (envelope.magic != ARCHIVE_MAGIC) {
+        if (envelope.magic != ARCHIVE_MAGIC && envelope.magic != LEGACY_ARCHIVE_MAGIC) {
             throw BackupArchiveException("INVALID_FORMAT", "Unrecognized backup archive magic header.")
         }
 
@@ -288,13 +290,13 @@ object BackupArchiveCodec {
         if (manifest.formatVersion > BACKUP_FORMAT_VERSION) {
             throw BackupArchiveException(
                 "UNSUPPORTED_VERSION",
-                "This backup requires a newer version of FinPlay Pro (format v${manifest.formatVersion})."
+                "This backup requires a newer version of FynPlay Pro (format v${manifest.formatVersion})."
             )
         }
         if (manifest.dbSchemaVersion > CURRENT_DB_SCHEMA_VERSION) {
             throw BackupArchiveException(
                 "UNSUPPORTED_SCHEMA",
-                "This backup was created by a newer database schema (v${manifest.dbSchemaVersion}). Please update FinPlay Pro first."
+                "This backup was created by a newer database schema (v${manifest.dbSchemaVersion}). Please update FynPlay Pro first."
             )
         }
 

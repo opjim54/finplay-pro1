@@ -115,7 +115,7 @@ class UpdateStateStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "finplay_in_app_update_store"
+        private const val PREFS_NAME = "fynplay_in_app_update_store"
         private const val KEY_CFG_APK_URL = "cfg_apk_url"
         private const val KEY_CFG_VER_URL = "cfg_ver_url"
         private const val KEY_CFG_UPDATED_BY_EMAIL = "cfg_updated_by_email"

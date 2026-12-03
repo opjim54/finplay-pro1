@@ -504,7 +504,7 @@ private fun SmartFinanceRoot(
                     BiometricHelper.authenticate(
                         activity = activity,
                         title = "Unlock Admin Portal",
-                        subtitle = "Verify your identity to access FinPlay Pro Admin",
+                        subtitle = "Verify your identity to access FynPlay Pro Admin",
                         negativeText = "Cancel",
                         onSuccess = {
                             adminBiometricError = null
@@ -522,7 +522,7 @@ private fun SmartFinanceRoot(
                         BiometricHelper.authenticate(
                             activity = activity,
                             title = "Unlock Admin Portal",
-                            subtitle = "Verify your identity to access FinPlay Pro Admin",
+                            subtitle = "Verify your identity to access FynPlay Pro Admin",
                             negativeText = "Cancel",
                             onSuccess = {
                                 adminBiometricError = null
@@ -606,7 +606,7 @@ private fun SmartFinanceRoot(
                 onToggleAdminBiometricLock = adminVm::toggleAdminBiometricLock,
                 onCopySigningFingerprint = { sha256 ->
                     val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FinPlay SHA-256", sha256))
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FynPlay SHA-256", sha256))
                     adminVm.postAdminNotice("Signing SHA-256 copied to clipboard!")
                 },
                 onRefreshSecurityAudit = adminVm::refreshSecurityAudit,

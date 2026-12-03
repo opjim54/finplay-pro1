@@ -425,8 +425,8 @@ fun UniversalGameCommsStrip(
         }
     }
 
-    val jsBridge: UniversalVoiceJsBridge = remember<UniversalVoiceJsBridge> {
-        UniversalVoiceJsBridge(
+    fun createVoiceBridge(): UniversalVoiceJsBridge {
+        return UniversalVoiceJsBridge(
             onEvent = { evt ->
                 val type = evt.optString("type")
                 voiceConnected = evt.optBoolean("connected", voiceConnected)
@@ -568,7 +568,7 @@ fun UniversalGameCommsStrip(
                             syncVoiceContext(view, liveRemainingSec)
                         }
                     }
-                    addJavascriptInterface(jsBridge, "NativeVoiceBridge")
+                    addJavascriptInterface(createVoiceBridge(), "NativeVoiceBridge")
                     loadUrl("https://appassets.androidplatform.net/assets/voice/universal_voice.html")
                     webViewRef = this
                 }

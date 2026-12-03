@@ -182,7 +182,7 @@ fun GoogleDriveBackupSection(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "FinPlay Pro Backups",
+                            text = "FynPlay Pro Backups",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1072,7 +1072,7 @@ fun GoogleDriveBackupSection(
                     DiagnosticRow("Drive OAuth Scope Granted", diag.driveScopeGranted)
                     DiagnosticRow("Google Drive API Reachable", diag.driveApiReachable)
                     DiagnosticRow(
-                        label = "FinPlay Pro Backups Folder (${diag.backupCountOnDrive} files)",
+                        label = "FynPlay Pro Backups Folder (${diag.backupCountOnDrive} files)",
                         passed = diag.backupFolderExists
                     )
                     if (diag.lastErrorMessage.isNotBlank()) {

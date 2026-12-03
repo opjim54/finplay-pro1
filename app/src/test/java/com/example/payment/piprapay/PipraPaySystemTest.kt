@@ -145,7 +145,7 @@ class PipraPaySystemTest {
     fun extractPpIdFromUrl_extractsQueryAndPathFormats() {
         assertEquals(
             "PP_QUERY_771",
-            PipraPayApiClient.extractPpIdFromUrl("https://finplay.app.local/piprapay/success?pp_id=PP_QUERY_771&status=ok")
+            PipraPayApiClient.extractPpIdFromUrl("https://fynplay.app.local/piprapay/success?pp_id=PP_QUERY_771&status=ok")
         )
         assertEquals(
             "PP_PATH_882",

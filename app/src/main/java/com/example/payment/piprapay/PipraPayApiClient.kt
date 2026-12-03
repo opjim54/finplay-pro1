@@ -67,12 +67,12 @@ class PipraPayApiClient(
                 if (cleanMethod.isNotEmpty()) {
                     put("preferred_method", cleanMethod)
                 }
-                put("app", "FinPlayPro")
+                put("app", "FynPlayPro")
             }
 
             val payload = JSONObject().apply {
-                put("full_name", fullName.trim().ifBlank { "FinPlay Player" })
-                put("email_mobile", emailOrMobile.trim().ifBlank { "player@finplay.app" })
+                put("full_name", fullName.trim().ifBlank { "FynPlay Player" })
+                put("email_mobile", emailOrMobile.trim().ifBlank { "player@fynplay.app" })
                 put("amount", formattedAmount)
                 put("currency", currency.trim().uppercase().ifBlank { PipraPayDefaults.DEFAULT_CURRENCY })
                 put("metadata", metadata)
@@ -212,7 +212,7 @@ class PipraPayApiClient(
         }
 
         runCatching {
-            val probeBody = JSONObject().put("pp_id", "FINPLAY_HEALTH_CHECK").toString()
+            val probeBody = JSONObject().put("pp_id", "FYNPLAY_HEALTH_CHECK").toString()
             fun probe(path: String): Pair<Int, String> {
                 val req = Request.Builder()
                     .url("$cleanBaseUrl$path")

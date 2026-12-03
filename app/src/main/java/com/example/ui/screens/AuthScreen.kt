@@ -181,7 +181,7 @@ fun AuthScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Image(
-                            painter = painterResource(id = R.drawable.finplay_pro_logo),
+                            painter = painterResource(id = R.drawable.fynplay_pro_logo),
                             contentDescription = strings.appTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

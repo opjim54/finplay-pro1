@@ -444,8 +444,8 @@ fun WarLandScreen(
         currentOnExit()
     }
 
-    val bridge: WarLandWebBridge = remember<WarLandWebBridge> {
-        WarLandWebBridge(
+    fun createWarLandBridge(): WarLandWebBridge {
+        return WarLandWebBridge(
             getOnRecordMatch = { currentOnRecordMatch },
             getOnExit = {
                 {
@@ -653,7 +653,7 @@ fun WarLandScreen(
                             }
                         }
 
-                        addJavascriptInterface(bridge, "AndroidBridge")
+                        addJavascriptInterface(createWarLandBridge(), "AndroidBridge")
                         // Set tag BEFORE loadUrl so Compose update{} does not trigger a duplicate concurrent load!
                         tag = targetUrl
                         loadUrl(targetUrl)

@@ -635,6 +635,16 @@ fun CarRacingScreen(
                     loadUrl("https://appassets.androidplatform.net/assets/carracing/index.html")
                     webViewRef = this
                 }
+            },
+            onRelease = { webView ->
+                if (webViewRef === webView) webViewRef = null
+                runCatching {
+                    webView.stopLoading()
+                    webView.removeJavascriptInterface("AndroidRacing")
+                    webView.loadUrl("about:blank")
+                    webView.clearHistory()
+                    webView.destroy()
+                }
             }
         )
 

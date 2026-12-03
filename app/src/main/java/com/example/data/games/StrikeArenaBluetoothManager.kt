@@ -77,7 +77,7 @@ data class BluetoothLobbyState(
 )
 
 /**
- * Real Android Bluetooth RFCOMM 6-Player Star-Topology Multiplayer Hub for FinPlay Strike Arena.
+ * Real Android Bluetooth RFCOMM 6-Player Star-Topology Multiplayer Hub for FynPlay Strike Arena.
  *
  * - A Host can accept up to 5 concurrent client connections (total 6 players in 1 match).
  * - Host relays every incoming packet to all other connected clients so all 6 devices stay
@@ -90,7 +90,7 @@ class StrikeArenaBluetoothManager(
     companion object {
         const val MAX_PLAYERS = 6
         const val MAX_CLIENTS = 5
-        const val SERVICE_NAME = "FinPlayStrikeArena6P"
+        const val SERVICE_NAME = "FynPlayStrikeArena6P"
         val SERVICE_UUID: UUID = UUID.fromString("8f94c620-7b1e-49d8-9a21-54f15ddb0006")
 
         private val json = Json {

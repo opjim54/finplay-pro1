@@ -41,8 +41,19 @@ abstract class FirestoreEmulatorTestBase {
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
 
+    private fun isEmulatorRunning(): Boolean = runCatching {
+        java.net.Socket().use { socket ->
+            socket.connect(java.net.InetSocketAddress("127.0.0.1", 8085), 300)
+            true
+        }
+    }.getOrDefault(false)
+
     @Before
     open fun setUp() {
+        org.junit.Assume.assumeTrue(
+            "Firestore emulator not running on 127.0.0.1:8085",
+            isEmulatorRunning()
+        )
         val context = ApplicationProvider.getApplicationContext<Application>()
 
         if (FirebaseApp.getApps(context).isEmpty()) {

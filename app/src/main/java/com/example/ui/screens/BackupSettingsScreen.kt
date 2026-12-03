@@ -210,7 +210,7 @@ fun BackupSettingsScreen(
                     onRunDiagnostics = onRunDiagnostics,
                     onDismissDiagnostics = onDismissDiagnostics,
                     onRestoreDefaultBackupSettings = onRestoreDefaultBackupSettings,
-                    onSaveViaDriveApp = { jsonExportLauncher.launch("FinPlayPro_Backup.fpb") },
+                    onSaveViaDriveApp = { jsonExportLauncher.launch("FynPlayPro_Backup.fpb") },
                     onRestoreViaDriveApp = { jsonImportLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }
                 )
             }
@@ -400,9 +400,9 @@ fun BackupSettingsScreen(
                 DeveloperProfileSettingsCard(language = prefs.language)
             }
 
-            // Professional About FinPlay Pro, Privacy Policy, Terms & Data Safety
+            // Professional About FynPlay Pro, Privacy Policy, Terms & Data Safety
             item {
-                AboutFinPlayPoliciesCard(language = prefs.language)
+                AboutFynPlayPoliciesCard(language = prefs.language)
             }
 
             // Reset & Logout
@@ -646,7 +646,7 @@ private enum class PolicyDialogType {
 }
 
 @Composable
-private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
+private fun AboutFynPlayPoliciesCard(language: AppLanguage) {
     val isBn = language == AppLanguage.BANGLA
     val royal = LocalMidnightRoyalColors.current
     var activeDialog by remember { mutableStateOf<PolicyDialogType?>(null) }
@@ -659,7 +659,7 @@ private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
             Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = royal.gold)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isBn) "ফিনপ্লে প্রো — অ্যাপ তথ্য ও নীতিমালা" else "FinPlay Pro — About & Legal Policies",
+                    text = if (isBn) "FynPlay Pro — অ্যাপ তথ্য ও নীতিমালা" else "FynPlay Pro — About & Legal Policies",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -674,7 +674,7 @@ private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
 
         PolicyMenuRow(
             icon = Icons.Default.Info,
-            title = if (isBn) "অ্যাপ সম্পর্কে (About FinPlay Pro)" else "About FinPlay Pro",
+            title = if (isBn) "অ্যাপ সম্পর্কে (About FynPlay Pro)" else "About FynPlay Pro",
             subtitle = if (isBn) "ভার্সন, সিকিউরিটি আর্কিটেকচার ও গেম-ফিন্যান্স স্যুট" else "Release details, offline ledger engine & 9-game arena",
             testTag = "policy_row_about",
             onClick = { activeDialog = PolicyDialogType.ABOUT }
@@ -708,19 +708,19 @@ private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
     activeDialog?.let { dialogType ->
         val (title, body) = when (dialogType) {
             PolicyDialogType.ABOUT -> if (isBn) {
-                "ফিনপ্লে প্রো (FinPlay Pro)" to
+                "FynPlay Pro" to
                     "সংস্করণ: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\n" +
                     "প্ল্যাটফর্ম: Android Jetpack Compose + Material 3\n\n" +
-                    "ফিনপ্লে প্রো একটি সম্পূর্ণ অফলাইন-ফার্স্ট ব্যক্তিগত ও ব্যবসা হিসাব-নিকাশ এবং প্রিমিয়াম গেমিং প্ল্যাটফর্ম।\n\n" +
+                    "FynPlay Pro একটি সম্পূর্ণ অফলাইন-ফার্স্ট ব্যক্তিগত ও ব্যবসা হিসাব-নিকাশ এবং প্রিমিয়াম গেমিং প্ল্যাটফর্ম।\n\n" +
                     "• আলাদা প্রোফাইল ভিত্তিক হিসাব (Personal, Business, Family) — কোনো প্রোফাইলের ডেটা অন্য প্রোফাইলের সাথে মিশে না।\n" +
                     "• অফলাইন নোটস, টাস্ক ও কাস্টম অ্যালার্ট সাউন্ড রিমাইন্ডার।\n" +
                     "• ৯টি প্রিমিয়াম গেম: Ludo, Sholo Guti, Crown Conquest 3D, Carrom 3D, 8-Ball Pool, Crown Connect Four, Chess, Fruit Slash 3D এবং WarLand 3D।\n" +
                     "• রিয়েল-টাইম অনলাইন মাল্টিপ্লেয়ার, Play With Friends এবং স্বয়ংক্রিয় Cloud Vault + Google Drive ব্যাকআপ।"
             } else {
-                "About FinPlay Pro" to
+                "About FynPlay Pro" to
                     "Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\n" +
                     "Architecture: Offline-First Room Ledger + Cloud Vault Sync\n\n" +
-                    "FinPlay Pro combines multi-profile personal & business accounting, smart reminders, and a 9-game royal arena in one secure Android suite.\n\n" +
+                    "FynPlay Pro combines multi-profile personal & business accounting, smart reminders, and a 9-game royal arena in one secure Android suite.\n\n" +
                     "• Strict Per-Profile Ledger Isolation (Personal, Business, Family) with zero cross-profile mixing.\n" +
                     "• Offline Notes, Tasks & custom alert tone reminders.\n" +
                     "• 9 Built-in Games: Ludo, Sholo Guti, Crown Conquest 3D, Carrom 3D, 8-Ball Pool, Crown Connect Four, Chess, Fruit Slash 3D, and WarLand 3D.\n" +
@@ -743,13 +743,13 @@ private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
 
             PolicyDialogType.TERMS -> if (isBn) {
                 "ব্যবহারের শর্তাবলি ও ফেয়ার প্লে" to
-                    "১. আর্থিক রেকর্ড দায়বদ্ধতা: FinPlay Pro ব্যক্তিগত ও ক্ষুদ্র ব্যবসার হিসাব রাখার টুল; ট্যাক্স বা আইনি অডিটের জন্য অনুগ্রহ করে নিয়মিত PDF/CSV/JSON ব্যাকআপ সংরক্ষণ করুন।\n\n" +
+                    "১. আর্থিক রেকর্ড দায়বদ্ধতা: FynPlay Pro ব্যক্তিগত ও ক্ষুদ্র ব্যবসার হিসাব রাখার টুল; ট্যাক্স বা আইনি অডিটের জন্য অনুগ্রহ করে নিয়মিত PDF/CSV/JSON ব্যাকআপ সংরক্ষণ করুন।\n\n" +
                     "২. গেম এরিনা ও ফেয়ার প্লে: অনলাইন মাল্টিপ্লেয়ার ও Play With Friends রুমে সার্ভার-যাচাইকৃত টার্ন নিয়ম কার্যকর থাকে। ইচ্ছাকৃত ডিসকানেক্ট বা অসৎ উপায় অবলম্বন করলে ম্যাচ ফরফিট হিসেবে গণ্য হতে পারে।\n\n" +
                     "৩. ওয়ালেট ও টুর্নামেন্ট: ইন-অ্যাপ গেম কয়েন ও টুর্নামেন্ট এন্ট্রি নিয়মাবলি অ্যাপের টুর্নামেন্ট নীতিমালা অনুযায়ী পরিচালিত হয়।\n\n" +
                     "৪. নিরাপত্তা: অ্যাপ লক (PIN/Biometric) এবং শক্তিশালী পাসওয়ার্ড ব্যবহার করে আপনার ডিভাইসের ডেটা সুরক্ষিত রাখুন।"
             } else {
                 "Terms of Service & Fair Play" to
-                    "1. Financial Recordkeeping: FinPlay Pro is a personal and small-business ledger tool. Keep periodic JSON/CSV/PDF exports for official tax or auditing purposes.\n\n" +
+                    "1. Financial Recordkeeping: FynPlay Pro is a personal and small-business ledger tool. Keep periodic JSON/CSV/PDF exports for official tax or auditing purposes.\n\n" +
                     "2. Online Arena & Fair Play: Multiplayer and Play With Friends matches enforce authenticated turn-order rules via Firestore Security Rules. Intentional abandonment during an active room counts as a forfeit.\n\n" +
                     "3. Tournaments & Wallet: In-app game coins and tournament entries are governed by posted match rules and admin verification.\n\n" +
                     "4. Account Security: Protect your device with the built-in App PIN or Biometric Lock and keep your backup credentials private."
@@ -759,13 +759,13 @@ private fun AboutFinPlayPoliciesCard(language: AppLanguage) {
                 "অফলাইন ডেটা নিরাপত্তা ও অনুমতি" to
                     "• পাসওয়ার্ড ও PIN সুরক্ষা: PBKDF2-HMAC-SHA256 (১,২০,০০০ ইটারেশন) সল্টেড হ্যাশিং ব্যবহৃত হয়।\n" +
                     "• অফলাইন-প্রথম স্থায়িত্ব: ইন্টারনেট ছাড়াই লেনদেন, নোটস, টাস্ক এবং ইন-বিল্ট গেমস কাজ করে; অনলাইন হলেই ব্যাকগ্রাউন্ড অটো-ব্যাকআপ সিঙ্ক হয়।\n" +
-                    "• ন্যূনতম অনুমতি (Least Privilege): FinPlay Pro কখনো অপ্রয়োজনীয় ব্রড স্টোরেজ পারমিশন (READ_EXTERNAL_STORAGE) চায় না। কাস্টম অ্যালার্ট সাউন্ড বা ব্যাকআপ ফাইল বাছাই করতে সিস্টেম ফাইল পিকার ব্যবহার করা হয়।\n" +
+                    "• ন্যূনতম অনুমতি (Least Privilege): FynPlay Pro কখনো অপ্রয়োজনীয় ব্রড স্টোরেজ পারমিশন (READ_EXTERNAL_STORAGE) চায় না। কাস্টম অ্যালার্ট সাউন্ড বা ব্যাকআপ ফাইল বাছাই করতে সিস্টেম ফাইল পিকার ব্যবহার করা হয়।\n" +
                     "• রিমাইন্ডার ও নোটিফিকেশন: কেবল আপনার চালু করা বিল/নোট/টাস্ক অ্যালার্টের জন্যই নোটিফিকেশন ও সাউন্ড ব্যবহৃত হয়।"
             } else {
                 "Offline Data Safety & Permissions" to
                     "• Credential Hardening: Passwords and PINs are hashed using salted PBKDF2-HMAC-SHA256 (120,000 iterations).\n" +
                     "• Resilient Offline Engine: Accounting, notes, reminders, and offline bot games operate with zero internet dependency; when reconnected, WorkManager syncs pending backups automatically.\n" +
-                    "• Least-Privilege Permissions: FinPlay Pro does not request broad legacy storage permissions. Backup import/export and custom reminder audio selection use Android's scoped system document picker.\n" +
+                    "• Least-Privilege Permissions: FynPlay Pro does not request broad legacy storage permissions. Backup import/export and custom reminder audio selection use Android's scoped system document picker.\n" +
                     "• Notifications: Notification permission is requested only if you enable reminders or budget alerts."
             }
         }

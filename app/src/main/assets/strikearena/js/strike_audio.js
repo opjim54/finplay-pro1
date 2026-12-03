@@ -1,5 +1,5 @@
 /**
- * FinPlay Strike Arena — Multi-Channel Audio Engine
+ * FynPlay Strike Arena — Multi-Channel Audio Engine
  * Loads packaged WAV sound effects from `assets/strikearena/audio/` with WebAudio buffer cache,
  * distance-based spatial attenuation, and independent volume sliders for:
  * Master, Music, SFX, Weapon Sounds, Voice Chat, and Ambient Sounds.
@@ -7,7 +7,7 @@
 window.StrikeAudio = (function () {
   'use strict';
 
-  const STORAGE_KEY = 'finplay_strike_audio_v1';
+  const STORAGE_KEY = 'fynplay_strike_audio_v1';
 
   const DEFAULT_VOLUMES = {
     master: 0.90,

@@ -28,7 +28,7 @@ data class VersionUrlDiagnosticResult(
 )
 
 /**
- * Central application-scoped orchestrator for the FinPlay Pro In-App Update System.
+ * Central application-scoped orchestrator for the FynPlay Pro In-App Update System.
  *
  * Manages:
  * 1) Launch-time refresh of Global Admin Update URLs from Firestore (`Source.SERVER` first)
@@ -582,7 +582,7 @@ class AppUpdateManager private constructor(private val appContext: Context) {
                     state = AppUpdateState.DOWNLOAD_COMPLETED,
                     installedVersion = installed,
                     errorMessage = if (it.isForceUpdate) {
-                        "Installation was not completed. Tap Install Update to continue using FinPlay Pro."
+                        "Installation was not completed. Tap Install Update to continue using FynPlay Pro."
                     } else null
                 )
             }

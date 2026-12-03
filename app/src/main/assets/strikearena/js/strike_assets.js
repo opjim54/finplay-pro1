@@ -1,5 +1,5 @@
 /**
- * FinPlay Strike Arena — 2D Skeletal Cartoon Military Character Renderer
+ * FynPlay Strike Arena — 2D Skeletal Cartoon Military Character Renderer
  * Renders all 16 customizable appearance slots and all 23 animation states
  * in a clean, colorful, Mini Militia-inspired tactical commando aesthetic.
  */

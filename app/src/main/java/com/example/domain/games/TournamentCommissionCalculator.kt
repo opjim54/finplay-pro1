@@ -20,7 +20,7 @@ data class TournamentCommissionBreakdown(
 )
 
 /**
- * Pure, deterministic Admin Commission Calculator for FinPlay Pro Tournaments.
+ * Pure, deterministic Admin Commission Calculator for FynPlay Pro Tournaments.
  *
  * Core Accounting Rules:
  * 1. Real Players Only: In a Vs-Bot match, only 1 real human player paid an entry fee.

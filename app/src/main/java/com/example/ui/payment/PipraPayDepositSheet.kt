@@ -100,7 +100,7 @@ fun PipraPayDepositSheet(
     }
     var selectedMethod by remember(enabledMethods) { mutableStateOf(enabledMethods.first()) }
     var amountText by remember { mutableStateOf("100") }
-    var fullName by remember(defaultName) { mutableStateOf(defaultName.ifBlank { "FinPlay Player" }) }
+    var fullName by remember(defaultName) { mutableStateOf(defaultName.ifBlank { "FynPlay Player" }) }
     var emailOrMobile by remember(defaultContact) { mutableStateOf(defaultContact) }
 
     val parsedAmount = amountText.toDoubleOrNull() ?: 0.0

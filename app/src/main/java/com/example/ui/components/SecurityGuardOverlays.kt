@@ -78,7 +78,7 @@ fun RuntimeIntegrityWarningDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "FinPlay Pro detected root access or app tampering on this device. To protect your funds and maintain fair play, critical wallet transactions and game access are currently restricted.",
+                    text = "FynPlay Pro detected root access or app tampering on this device. To protect your funds and maintain fair play, critical wallet transactions and game access are currently restricted.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

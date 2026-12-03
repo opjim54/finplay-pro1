@@ -132,7 +132,7 @@ data class GameUiStrings(
         ArenaGameId.CONNECT_FOUR -> if (isBn) "ক্রাউন কানেক্ট ফোর" else "Crown Connect Four"
         ArenaGameId.FRUIT_SLASH -> if (isBn) "ফ্রুট স্ল্যাশ 3D নিনজা" else "Fruit Slash 3D Ninja"
         ArenaGameId.WAR_LAND -> if (isBn) "ওয়ার ল্যান্ড (3D ব্যাটল রয়্যাল)" else "War Land (3D Battle Royale)"
-        ArenaGameId.STRIKE_ARENA -> if (isBn) "ফিনপ্লে স্ট্রাইক এরিনা (6P 2D শুটার)" else "FinPlay Strike Arena (6P 2D Shooter)"
+        ArenaGameId.STRIKE_ARENA -> if (isBn) "FynPlay স্ট্রাইক এরিনা (6P 2D শুটার)" else "FynPlay Strike Arena (6P 2D Shooter)"
         ArenaGameId.CAR_RACING -> if (isBn) "অ্যাপেক্স ফিউরি 3D রেসিং" else "Apex Fury 3D Racing"
     }
 
@@ -660,7 +660,7 @@ data class GameUiStrings(
         }
 
         ArenaGameId.STRIKE_ARENA -> if (isBn) {
-            "ফিনপ্লে স্ট্রাইক এরিনা • ৬-প্লেয়ার ২ডি জেটপ্যাক শুটার, ব্লুটুথ কাস্টম, অনলাইন ও ভয়েস চ্যাট" to listOf(
+            "FynPlay স্ট্রাইক এরিনা • ৬-প্লেয়ার ২ডি জেটপ্যাক শুটার, ব্লুটুথ কাস্টম, অনলাইন ও ভয়েস চ্যাট" to listOf(
                 GameRuleSection(
                     "৬ জন একসাথে মাল্টিপ্লেয়ার ও ব্লুটুথ কাস্টম ম্যাচ",
                     listOf(
@@ -685,7 +685,7 @@ data class GameUiStrings(
                 )
             )
         } else {
-            "FinPlay Strike Arena • 6-Player 2D Jetpack Shooter, Bluetooth Squad, Online & Agora Voice" to listOf(
+            "FynPlay Strike Arena • 6-Player 2D Jetpack Shooter, Bluetooth Squad, Online & Agora Voice" to listOf(
                 GameRuleSection(
                     "Max 6 Players Per Match (Online, Bluetooth & Tournament)",
                     listOf(

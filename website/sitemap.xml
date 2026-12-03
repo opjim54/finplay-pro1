@@ -3,51 +3,52 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://jtblion.top/</loc>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://jtblion.top/assets/finplay_pro_logo.png</image:loc>
-      <image:title>FinPlay Pro Official App Logo</image:title>
+      <image:loc>https://jtblion.top/assets/fynplay_pro_logo.png</image:loc>
+      <image:title>FynPlay Pro Official App Logo</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_warland.jpg</image:loc>
-      <image:title>War Land 3D Battle Royale - FinPlay Pro</image:title>
+      <image:title>War Land 3D Battle Royale - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_ludo.jpg</image:loc>
-      <image:title>Royal Ludo 3D - FinPlay Pro</image:title>
+      <image:title>Royal Ludo 3D - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_carrom.jpg</image:loc>
-      <image:title>Carrom Board 3D - FinPlay Pro</image:title>
+      <image:title>Carrom Board 3D - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_ball_pool.jpg</image:loc>
-      <image:title>8-Ball Pool 3D - FinPlay Pro</image:title>
+      <image:title>8-Ball Pool 3D - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_sholo_guti.jpg</image:loc>
-      <image:title>Sholo Guti 3D - FinPlay Pro</image:title>
+      <image:title>Sholo Guti 3D - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_chess.jpg</image:loc>
-      <image:title>Grandmaster Chess 3D - FinPlay Pro</image:title>
+      <image:title>Grandmaster Chess 3D - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_iron_crown.jpg</image:loc>
-      <image:title>Iron Crown Citadel - FinPlay Pro</image:title>
+      <image:title>Iron Crown Citadel - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_connect_four.jpg</image:loc>
-      <image:title>Crown Connect Four - FinPlay Pro</image:title>
+      <image:title>Crown Connect Four - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/game_fruit_slash.jpg</image:loc>
-      <image:title>Fruit Slash 3D Ninja - FinPlay Pro</image:title>
+      <image:title>Fruit Slash 3D Ninja - FynPlay Pro</image:title>
     </image:image>
     <image:image>
       <image:loc>https://jtblion.top/assets/esports_hub.jpg</image:loc>
-      <image:title>FinPlay Pro Live Esports Tournament Hub</image:title>
+      <image:title>FynPlay Pro Live Esports Tournament Hub</image:title>
     </image:image>
   </url>
 </urlset>

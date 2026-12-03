@@ -56,7 +56,7 @@ object TelegramAlertService {
 
         val timestamp = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
         val text = buildString {
-            appendLine("🚨 NEW WITHDRAWAL REQUEST — FinPlay Pro")
+            appendLine("🚨 NEW WITHDRAWAL REQUEST — FynPlay Pro")
             appendLine("━━━━━━━━━━━━━━━━━━━━")
             appendLine("🆔 Request ID: #$requestId")
             appendLine("👤 User: $username")
@@ -66,7 +66,7 @@ object TelegramAlertService {
             appendLine("💰 Remaining Winning Balance: ৳${remainingWinningBalance.toInt()}")
             appendLine("🕒 Time: $timestamp")
             appendLine("━━━━━━━━━━━━━━━━━━━━")
-            append("Open FinPlay Pro Admin Panel → Play & Earn tab to Mark PAID or Reject & Refund.")
+            append("Open FynPlay Pro Admin Panel → Play & Earn tab to Mark PAID or Reject & Refund.")
         }
 
         runCatching {

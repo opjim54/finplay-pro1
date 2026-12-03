@@ -152,7 +152,7 @@ object ApkInstallerHelper {
         val safeSlug = versionName.trim()
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .ifBlank { "latest" }
-        return File(getUpdatesDirectory(context), "finplay_update_$safeSlug.apk")
+        return File(getUpdatesDirectory(context), "fynplay_update_$safeSlug.apk")
     }
 
     fun getPartFile(finalApkFile: File): File {

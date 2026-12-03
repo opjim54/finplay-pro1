@@ -110,7 +110,7 @@ data class SecurityAuditReport(
  * Persistent Brute-Force Lockout & Screen-Capture Protection Shield.
  */
 object SecurityShield {
-    private const val PREFS_NAME = "finplay_security_lockout"
+    private const val PREFS_NAME = "fynplay_security_lockout"
     private const val KEY_FAILED_ATTEMPTS = "failed_admin_attempts"
     private const val KEY_LOCKED_UNTIL_MS = "admin_locked_until_ms"
 
@@ -130,6 +130,8 @@ object SecurityShield {
     internal fun setAuditOverrideForTesting(override: SecurityAuditReport?) {
         testAuditOverride = override
     }
+
+    internal fun currentAuditOverrideForTesting(): SecurityAuditReport? = testAuditOverride
 
     /**
      * Initializes persistent lockout storage so force-closing or restarting the app

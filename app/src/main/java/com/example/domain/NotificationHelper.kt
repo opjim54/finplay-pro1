@@ -20,8 +20,8 @@ object NotificationHelper {
     const val CHANNEL_BUDGET = "budget_alerts"
     const val CHANNEL_REMINDERS = "finance_reminders"
     const val CHANNEL_BACKUP = "cloud_backup"
-    const val CHANNEL_BROADCAST = "finplay_broadcasts"
-    const val CHANNEL_TOURNAMENT_ALERT = "finplay_tournament_room_alerts"
+    const val CHANNEL_BROADCAST = "fynplay_broadcasts"
+    const val CHANNEL_TOURNAMENT_ALERT = "fynplay_tournament_room_alerts"
     const val CHANNEL_UPDATE_PROGRESS = "app_update_progress"
     const val CHANNEL_UPDATE_COMPLETE = "app_update_complete"
 
@@ -46,7 +46,7 @@ object NotificationHelper {
                 ),
                 NotificationChannel(
                     CHANNEL_BROADCAST,
-                    "FinPlay Pro Broadcasts & Announcements",
+                    "FynPlay Pro Broadcasts & Announcements",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Official Admin announcements, tournament drops, and promo alerts."
@@ -74,7 +74,7 @@ object NotificationHelper {
                     "App Update Ready to Install",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Notifies you when a downloaded FinPlay Pro update is ready to install."
+                    description = "Notifies you when a downloaded FynPlay Pro update is ready to install."
                     enableVibration(true)
                 }
             )
@@ -283,7 +283,7 @@ object NotificationHelper {
 
     /**
      * Displays real-time Google Drive upload/backup progress in the Android notification bar:
-     * Title: "FinPlay Pro Backup"
+     * Title: "FynPlay Pro Backup"
      * Text: "Uploading to Google Drive... X% Completed" (with transferred / total bytes).
      */
     fun postBackupProgressNotification(
@@ -320,7 +320,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("FinPlay Pro Backup")
+            .setContentTitle("FynPlay Pro Backup")
             .setContentText(contentText)
             .setContentIntent(contentPending)
             .setOnlyAlertOnce(true)
@@ -344,7 +344,7 @@ object NotificationHelper {
     fun postBackupCompleteNotification(
         context: Context,
         success: Boolean,
-        title: String = "FinPlay Pro Backup",
+        title: String = "FynPlay Pro Backup",
         message: String = if (success) "Google Drive Backup Completed Successfully" else "Google Drive Backup Failed"
     ) {
         cancelBackupProgressNotification(context)

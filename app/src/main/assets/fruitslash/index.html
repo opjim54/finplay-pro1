@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>FinPlay Pro • 3D Realistic Fruit Slash Ninja</title>
+    <title>FynPlay Pro • 3D Realistic Fruit Slash Ninja</title>
     <script src="js/three.min.js"></script>
     <style>
         * {
@@ -1066,7 +1066,7 @@
             document.getElementById('modal-score').innerText = isBotDuel
                 ? `You: ${score} pts • Bot Rival: ${botScore} pts`
                 : `Final Score: ${score}  •  Best: ${best}`;
-            document.getElementById('modal-coins').innerText = `🪙 Arena Match Complete • Reward synced to FinPlay Wallet!`;
+            document.getElementById('modal-coins').innerText = `🪙 Arena Match Complete • Reward synced to FynPlay Wallet!`;
             setTimeout(() => { document.getElementById('game-over-modal').style.display = 'flex'; }, 650);
 
             if (window.AndroidBridge && window.AndroidBridge.onMatchEnd) {
@@ -1166,7 +1166,7 @@
 
         function shareWhatsApp() {
             const code = document.getElementById('display-room-code').innerText;
-            const text = encodeURIComponent(`🍉 Challenge me in FinPlay Pro • 3D Fruit Slash! Enter Room Code: ${code} inside FinPlay Pro Arena.`);
+            const text = encodeURIComponent(`🍉 Challenge me in FynPlay Pro • 3D Fruit Slash! Enter Room Code: ${code} inside FynPlay Pro Arena.`);
             window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
         }
 

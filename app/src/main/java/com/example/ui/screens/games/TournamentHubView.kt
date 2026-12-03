@@ -912,7 +912,7 @@ fun TournamentHubView(
     joinTarget?.let { item ->
         val isEsports = item.gameCategory in setOf("FREE_FIRE", "PUBG", "EFOOTBALL", "ESPORTS")
         var ign by remember(item.key) { mutableStateOf(onlineAuth?.displayName.orEmpty().takeIf { !isEsports }.orEmpty()) }
-        var uid by remember(item.key) { mutableStateOf(if (!isEsports) "FINPLAY-${currentUserId.coerceAtLeast(1L)}" else "") }
+        var uid by remember(item.key) { mutableStateOf(if (!isEsports) "FYNPLAY-${currentUserId.coerceAtLeast(1L)}" else "") }
         val isValid = ign.trim().length >= 2 && uid.trim().length >= 4
 
         AlertDialog(

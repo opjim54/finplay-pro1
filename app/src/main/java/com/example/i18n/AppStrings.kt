@@ -419,7 +419,7 @@ interface AppStrings {
 }
 
 object BanglaStrings : AppStrings {
-    override val appTitle = "FinPlay Pro"
+    override val appTitle = "FynPlay Pro"
     override val tagline = "স্মার্ট ফাইন্যান্স, নোটস, এআই ও Play & Earn ডুয়াল ওয়ালেট হাব"
     override val loginTitle = "অ্যাকাউন্টে লগইন করুন"
     override val username = "ইউজারনেম"
@@ -819,7 +819,7 @@ object BanglaStrings : AppStrings {
 }
 
 object EnglishStrings : AppStrings {
-    override val appTitle = "FinPlay Pro"
+    override val appTitle = "FynPlay Pro"
     override val tagline = "Multi-Profile Finance, Notes, AI & Play & Earn Dual-Wallet Hub"
     override val loginTitle = "Sign In to Your Ledger"
     override val username = "Username"

@@ -40,13 +40,13 @@ class GlobalUpdateConfigRepository(private val context: Context) {
         FirebaseFirestore.getInstance(dbId)
     }.getOrNull()
 
-    fun currentAdminEmail(): String? = runCatching {
-        FirebaseAuth.getInstance().currentUser?.email
+    private fun firebaseAuthOrNull(): FirebaseAuth? = runCatching {
+        FirebaseAuth.getInstance()
     }.getOrNull()
 
-    fun isFirebaseAuthenticated(): Boolean = runCatching {
-        FirebaseAuth.getInstance().currentUser != null
-    }.getOrDefault(false)
+    fun currentAdminEmail(): String? = firebaseAuthOrNull()?.currentUser?.email
+
+    fun isFirebaseAuthenticated(): Boolean = firebaseAuthOrNull()?.currentUser != null
 
     private fun isNetworkAvailable(): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -57,11 +57,14 @@ class GlobalUpdateConfigRepository(private val context: Context) {
     }.getOrDefault(false)
 
     /**
-     * Always queries the central Firestore backend first (`Source.SERVER`) so updated Admin URLs
-     * reach every device immediately on launch. Falls back to last-valid cached config or defaults
-     * if offline or temporarily unreachable.
+     * Queries the central Firestore backend first (`Source.SERVER`) when authenticated so updated
+     * Admin URLs reach signed-in devices immediately. Falls back cleanly to last-valid cached
+     * config or defaults when signed out, offline, or temporarily unreachable.
      */
     suspend fun fetchLatestGlobalConfig(forceServer: Boolean = true): GlobalUpdateConfig {
+        if (!isFirebaseAuthenticated()) {
+            return stateStore.loadFallbackGlobalConfig()
+        }
         val db = firestoreOrNull() ?: return stateStore.loadFallbackGlobalConfig()
         val docRef = db.collection(COL_APP_CONFIG).document(DOC_UPDATE_SETTINGS)
         val useServer = forceServer && isNetworkAvailable()
@@ -91,37 +94,66 @@ class GlobalUpdateConfigRepository(private val context: Context) {
     }
 
     /**
-     * Real-time observer for Admin Panel Update Settings so reopening or live changes reflect instantly.
+     * Real-time observer for Admin Panel Update Settings so live changes reflect once signed in,
+     * without triggering unauthenticated Firestore PERMISSION_DENIED errors on cold launch.
      */
     fun observeGlobalConfig(): Flow<GlobalUpdateConfig> = callbackFlow {
         val fallback = stateStore.loadFallbackGlobalConfig()
         trySend(fallback)
 
         val db = firestoreOrNull()
-        if (db == null) {
+        val auth = firebaseAuthOrNull()
+        if (db == null || auth == null) {
             close()
             return@callbackFlow
         }
 
-        val registration = db.collection(COL_APP_CONFIG)
-            .document(DOC_UPDATE_SETTINGS)
-            .addSnapshotListener { snap, err ->
-                if (err != null) {
-                    Log.d(TAG, "observeGlobalConfig listener notice: ${err.message}")
-                    return@addSnapshotListener
-                }
-                if (snap != null && snap.exists()) {
-                    val parsed = parseConfigDocument(snap)
-                    if (parsed != null) {
-                        stateStore.saveFallbackGlobalConfig(parsed)
-                        trySend(parsed)
-                    }
-                } else {
-                    trySend(GlobalUpdateConfig(source = UpdateConfigSource.DEFAULT_FALLBACK))
-                }
-            }
+        var snapshotRegistration: com.google.firebase.firestore.ListenerRegistration? = null
+        var listeningUid: String? = null
 
-        awaitClose { registration.remove() }
+        fun detachSnapshot() {
+            snapshotRegistration?.remove()
+            snapshotRegistration = null
+            listeningUid = null
+        }
+
+        fun attachSnapshotIfSignedIn(uid: String?) {
+            if (uid == null) {
+                detachSnapshot()
+                return
+            }
+            if (listeningUid == uid && snapshotRegistration != null) return
+            detachSnapshot()
+            listeningUid = uid
+            snapshotRegistration = db.collection(COL_APP_CONFIG)
+                .document(DOC_UPDATE_SETTINGS)
+                .addSnapshotListener { snap, err ->
+                    if (err != null) {
+                        Log.d(TAG, "observeGlobalConfig listener notice: ${err.message}")
+                        return@addSnapshotListener
+                    }
+                    if (snap != null && snap.exists()) {
+                        val parsed = parseConfigDocument(snap)
+                        if (parsed != null) {
+                            stateStore.saveFallbackGlobalConfig(parsed)
+                            trySend(parsed)
+                        }
+                    } else {
+                        trySend(GlobalUpdateConfig(source = UpdateConfigSource.DEFAULT_FALLBACK))
+                    }
+                }
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            attachSnapshotIfSignedIn(firebaseAuth.currentUser?.uid)
+        }
+        auth.addAuthStateListener(authListener)
+        attachSnapshotIfSignedIn(auth.currentUser?.uid)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detachSnapshot()
+        }
     }
 
     /**
@@ -193,7 +225,7 @@ class GlobalUpdateConfigRepository(private val context: Context) {
         val prevCreatedAt: Any = existingSnap?.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
         val nextVersion = (prevConfig?.configVersion ?: 0L) + 1L
 
-        val adminEmail = user.email?.trim().orEmpty().ifBlank { "admin@finplay.local" }
+        val adminEmail = user.email?.trim().orEmpty().ifBlank { "admin@fynplay.local" }
         val adminUid = user.uid
 
         val configPayload = hashMapOf<String, Any>(

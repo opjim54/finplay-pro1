@@ -666,7 +666,7 @@ class FirestoreTournamentRepository(
             )
             val safeDeltaPoints = pointsEarned.coerceIn(0L, 5000L)
             val safeDeltaCoins = coinsEarned.coerceIn(0.0, 100_000.0)
-            val cleanName = displayName.trim().ifBlank { "FinPlay Warrior" }.take(64)
+            val cleanName = displayName.trim().ifBlank { "FynPlay Warrior" }.take(64)
             val cleanAvatar = avatarId.trim().ifBlank { "avatar_monarch" }.take(64)
             val cleanGame = TournamentGameType.fromWire(gameType).wireValue
 

@@ -242,9 +242,9 @@ class CloudBackupVaultRepository(
                     ?: System.currentTimeMillis()
                 val encrypted = BackupArchiveCodec.inspectManifest(payload).getOrNull()?.encrypted == true
                 val fileName = if (doc.id == BACKUP_DOC_ID) {
-                    "FinPlayPro_CloudVault_Latest.fpb"
+                    "FynPlayPro_CloudVault_Latest.fpb"
                 } else {
-                    "FinPlayPro_Backup_${doc.id.removePrefix(VERSIONED_DOC_PREFIX)}.fpb"
+                    "FynPlayPro_Backup_${doc.id.removePrefix(VERSIONED_DOC_PREFIX)}.fpb"
                 }
                 items += DriveBackupHistoryItem(
                     fileId = "$VAULT_FILE_ID_PREFIX${doc.id}",

@@ -182,7 +182,7 @@ object BackupScheduler {
     private const val WORK_ON_CHANGE_DRIVE = "smart_finance_drive_auto_backup"
     private const val WORK_SCHEDULED_DRIVE = "smart_finance_daily_drive_backup"
     private const val WORK_RECURRING = "smart_finance_recurring_processor"
-    const val TAG_SCHEDULED_BACKUP = "finplay_scheduled_drive_backup"
+    const val TAG_SCHEDULED_BACKUP = "fynplay_scheduled_drive_backup"
     private const val ON_CHANGE_DEBOUNCE_SECONDS = 10L
 
     fun enqueueOnChangeAutoBackup(context: Context) {

@@ -323,7 +323,7 @@ private fun PipraPayWebViewScreen(
 
                                 // Intercept PipraPay return success URL automatically
                                 if (target.startsWith(PipraPayDefaults.REDIRECT_SUCCESS_URL, ignoreCase = true) ||
-                                    target.contains("finplay.app.local/piprapay/success", ignoreCase = true)
+                                    target.contains("fynplay.app.local/piprapay/success", ignoreCase = true)
                                 ) {
                                     if (!redirectHandled) {
                                         redirectHandled = true
@@ -336,7 +336,7 @@ private fun PipraPayWebViewScreen(
 
                                 // Intercept PipraPay cancel URL automatically
                                 if (target.startsWith(PipraPayDefaults.REDIRECT_CANCEL_URL, ignoreCase = true) ||
-                                    target.contains("finplay.app.local/piprapay/cancel", ignoreCase = true)
+                                    target.contains("fynplay.app.local/piprapay/cancel", ignoreCase = true)
                                 ) {
                                     if (!redirectHandled) {
                                         redirectHandled = true

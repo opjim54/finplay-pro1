@@ -85,7 +85,7 @@ fun StylishTextStudioView(
     val context = LocalContext.current
     val financeColors = LocalFinanceColors.current
 
-    var text by remember { mutableStateOf("FinPlay Pro") }
+    var text by remember { mutableStateOf("FynPlay Pro") }
     var composedBar by remember { mutableStateOf("") }
     var activeTab by remember { mutableStateOf(StudioSubTab.FONTS) }
     var selectedFontCat by remember { mutableStateOf("All") }
@@ -111,7 +111,7 @@ fun StylishTextStudioView(
         }
     }
 
-    val previewInput = text.ifBlank { "FinPlay Pro" }
+    val previewInput = text.ifBlank { "FynPlay Pro" }
     val totalSymbolCount = remember { StylishTextEngine.symbolGroups.sumOf { it.symbols.size } }
     val fontCats = remember { listOf("All", "★ Favorites") + StylishTextEngine.fontPresets.map { it.category }.distinct() }
     val frameCats = remember { listOf("All") + StylishTextEngine.lineTemplates.map { it.category }.distinct() }
@@ -237,7 +237,7 @@ fun StylishTextStudioView(
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val samples = listOf("FinPlay Pro", "PRO GAMER", "VIP KING", "বাংলা টেক্সট", "LEGEND 999")
+                    val samples = listOf("FynPlay Pro", "PRO GAMER", "VIP KING", "বাংলা টেক্সট", "LEGEND 999")
                     items(samples) { sample ->
                         FilterChip(
                             selected = text == sample,

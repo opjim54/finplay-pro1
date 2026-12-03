@@ -189,14 +189,15 @@ class GoogleDriveClient(private val context: Context) {
         const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
         const val SCOPE_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
 
-        const val BACKUP_FOLDER_NAME = "FinPlay Pro Backups"
+        const val BACKUP_FOLDER_NAME = "FynPlay Pro Backups"
         private const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
         private const val ARCHIVE_MIME_TYPE = "application/json"
 
-        const val APPDATA_LATEST_FILENAME = "finplay_pro_latest.fpb"
+        const val APPDATA_LATEST_FILENAME = "fynplay_pro_latest.fpb"
+        private const val LEGACY_FINPLAY_APPDATA_FILENAME = "finplay_pro_latest.fpb"
         private const val LEGACY_APPDATA_FILENAME = "smart_finance_pro_backup.json"
         private const val LEGACY_VISIBLE_FILENAME = "SmartFinancePro_Backup.json"
-        private const val VERSIONED_PREFIX = "FinPlayPro_Backup_"
+        private const val VERSIONED_PREFIX = "FynPlayPro_Backup_"
         private const val VERSIONED_EXTENSION = ".fpb"
         private const val TOKEN_CACHE_TTL_MS = 40L * 60L * 1000L
 
@@ -238,9 +239,9 @@ class GoogleDriveClient(private val context: Context) {
                 httpCode == 404 ->
                     "Requested backup file was not found on Google Drive (HTTP 404)."
                 httpCode == 429 ->
-                    "Google Drive rate limit reached (HTTP 429). FinPlay Pro will retry automatically shortly."
+                    "Google Drive rate limit reached (HTTP 429). FynPlay Pro will retry automatically shortly."
                 httpCode in 500..599 ->
-                    "Google Drive service is temporarily unavailable (HTTP $httpCode). FinPlay Pro will retry automatically."
+                    "Google Drive service is temporarily unavailable (HTTP $httpCode). FynPlay Pro will retry automatically."
                 else ->
                     "Google Drive request failed (HTTP $httpCode)."
             }
@@ -361,7 +362,28 @@ class GoogleDriveClient(private val context: Context) {
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled by user", e)
             GoogleAccountSignInOutcome.Cancelled
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google accounts or credentials found on device: ${e.message}")
+            GoogleAccountSignInOutcome.NoAccount(
+                e.errorMessage?.toString()
+                    ?: "No Google account found on this device. Please add a Google account in Android Settings."
+            )
         } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("28433") ||
+                msg.contains("matching credential", ignoreCase = true) ||
+                msg.contains("No credential", ignoreCase = true) ||
+                msg.contains("No matching credential", ignoreCase = true)
+            ) {
+                Log.w(TAG, "No matching Google credentials on device: $msg")
+                return GoogleAccountSignInOutcome.NoAccount(
+                    "No matching Google account found on this device. Please add a Google account in Android Settings."
+                )
+            }
+            if (e is GetCredentialException && (msg.contains("cancel", ignoreCase = true) || msg.contains("16"))) {
+                Log.w(TAG, "Google Sign-In cancelled or dismissed: $msg")
+                return GoogleAccountSignInOutcome.Cancelled
+            }
             Log.w(TAG, "Credential Manager error, attempting Play Services direct authorization fallback", e)
             when (val directAuth = authorizeDrive(activity = activity, knownEmail = null, forceRefresh = true)) {
                 is DriveAuthState.Authorized -> {
@@ -379,10 +401,9 @@ class GoogleDriveClient(private val context: Context) {
                     )
                 }
                 is DriveAuthState.Error -> {
-                    if (e is NoCredentialException) {
+                    if (directAuth.message.contains("28433") || directAuth.message.contains("matching credential", ignoreCase = true)) {
                         GoogleAccountSignInOutcome.NoAccount(
-                            e.errorMessage?.toString()
-                                ?: "No Google account found on this device. Please add a Google account in Android Settings."
+                            "No matching Google account found on this device. Please add a Google account in Android Settings."
                         )
                     } else if (e is GetCredentialException) {
                         GoogleAccountSignInOutcome.Error(
@@ -433,6 +454,9 @@ class GoogleDriveClient(private val context: Context) {
                 Identity.getAuthorizationClient(context)
             }
             val cleanEmail = knownEmail?.trim()?.takeIf { it.contains("@") }
+            if (cleanEmail == null && activity == null) {
+                return@withContext DriveAuthState.Error("No Google account specified for Drive authorization.")
+            }
             val scopesPrimary = listOf(
                 Scope(SCOPE_DRIVE_FILE),
                 Scope(SCOPE_DRIVE_APPDATA),
@@ -448,6 +472,16 @@ class GoogleDriveClient(private val context: Context) {
                 if (cleanEmail != null) b.setAccount(Account(cleanEmail, "com.google"))
                 authClient.authorize(b.build()).await()
             }.recoverCatching { primaryErr ->
+                val primaryMsg = primaryErr.message.orEmpty()
+                val isExpectedMissingOrCancelled = (primaryErr is ApiException && (
+                    primaryErr.statusCode == CommonStatusCodes.CANCELED ||
+                    primaryErr.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED ||
+                    primaryMsg.contains("28433") ||
+                    primaryMsg.contains("matching credential", ignoreCase = true)
+                )) || primaryMsg.contains("28433") || primaryMsg.contains("matching credential", ignoreCase = true)
+                if (isExpectedMissingOrCancelled) {
+                    throw primaryErr
+                }
                 Log.w(TAG, "Primary drive.appdata scope authorization failed, falling back to drive.file scope", primaryErr)
                 val b = AuthorizationRequest.builder().setRequestedScopes(scopesFallback)
                 if (cleanEmail != null) b.setAccount(Account(cleanEmail, "com.google"))
@@ -466,7 +500,19 @@ class GoogleDriveClient(private val context: Context) {
                 DriveAuthState.Authorized(token, email)
             }
         }.getOrElse { e ->
-            Log.e(TAG, "authorizeDrive failed", e)
+            val msg = e.message.orEmpty()
+            val isExpectedMissingOrCancelled = (e is ApiException && (
+                e.statusCode == CommonStatusCodes.CANCELED ||
+                e.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED ||
+                msg.contains("28433") ||
+                msg.contains("matching credential", ignoreCase = true)
+            )) || msg.contains("28433") || msg.contains("matching credential", ignoreCase = true)
+
+            if (isExpectedMissingOrCancelled) {
+                Log.w(TAG, "authorizeDrive: No matching Google credential on device or user cancelled: $msg")
+            } else {
+                Log.e(TAG, "authorizeDrive failed", e)
+            }
             DriveAuthState.Error(formatAuthException(e))
         }
     }
@@ -491,12 +537,28 @@ class GoogleDriveClient(private val context: Context) {
             cacheAuthorizedToken(token, email)
             DriveAuthState.Authorized(token, email)
         }.getOrElse { e ->
-            Log.e(TAG, "handleAuthorizationIntentResult failed", e)
+            val msg = e.message.orEmpty()
+            val isExpectedMissingOrCancelled = (e is ApiException && (
+                e.statusCode == CommonStatusCodes.CANCELED ||
+                e.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED ||
+                msg.contains("28433") ||
+                msg.contains("matching credential", ignoreCase = true)
+            )) || msg.contains("28433") || msg.contains("matching credential", ignoreCase = true)
+
+            if (isExpectedMissingOrCancelled) {
+                Log.w(TAG, "handleAuthorizationIntentResult: Cancelled or no matching credential: $msg")
+            } else {
+                Log.e(TAG, "handleAuthorizationIntentResult failed", e)
+            }
             DriveAuthState.Error(formatAuthException(e))
         }
     }
 
     private fun formatAuthException(e: Throwable): String {
+        val msg = e.message.orEmpty()
+        if (msg.contains("28433") || msg.contains("matching credential", ignoreCase = true)) {
+            return "No matching Google account credential found on this device. Please add a Google account in Android Settings."
+        }
         if (e is ApiException) {
             return when (e.statusCode) {
                 CommonStatusCodes.DEVELOPER_ERROR ->
@@ -506,11 +568,15 @@ class GoogleDriveClient(private val context: Context) {
                 CommonStatusCodes.SIGN_IN_REQUIRED ->
                     "Google sign-in required to authorize Google Drive."
                 CommonStatusCodes.CANCELED ->
-                    "Google Drive authorization was cancelled or blocked by OAuth Testing Mode (Error 403)."
+                    "Google Drive authorization was cancelled or no matching Google account found on this device."
                 else -> "Google Drive auth error (${e.statusCode}): ${e.localizedMessage ?: "Unknown"}"
             }
         }
-        return e.localizedMessage ?: "Google Play Services authorization unavailable"
+        val localized = e.localizedMessage ?: e.message ?: "Google Play Services authorization unavailable"
+        if (localized.contains("28433") || localized.contains("matching credential", ignoreCase = true)) {
+            return "No matching Google account credential found on this device. Please add a Google account in Android Settings."
+        }
+        return localized
     }
 
     private suspend fun <T> withFreshDriveToken(
@@ -690,6 +756,7 @@ class GoogleDriveClient(private val context: Context) {
 
             if (items.isEmpty()) {
                 val appDataV2 = findFile(accessToken, APPDATA_LATEST_FILENAME, "appDataFolder")
+                    ?: findFile(accessToken, LEGACY_FINPLAY_APPDATA_FILENAME, "appDataFolder")
                 val appDataLegacy = findFile(accessToken, LEGACY_APPDATA_FILENAME, "appDataFolder")
                 listOfNotNull(appDataV2, appDataLegacy).forEach { hidden ->
                     if (seenIds.add(hidden.id)) {
@@ -1014,7 +1081,7 @@ class GoogleDriveClient(private val context: Context) {
             put("mimeType", ARCHIVE_MIME_TYPE)
             putJsonArray("parents") { add(JsonPrimitive(parentFolderId)) }
             put("appProperties", buildJsonObject {
-                put("app", "FinPlayPro")
+                put("app", "FynPlayPro")
                 put("formatVersion", BackupArchiveCodec.BACKUP_FORMAT_VERSION.toString())
                 put("encrypted", encrypted.toString())
             })

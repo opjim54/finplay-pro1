@@ -1,5 +1,5 @@
 # =====================================================================
-# FinPlay Pro — Release R8 / ProGuard Hardening & Keep Rules
+# FynPlay Pro — Release R8 / ProGuard Hardening & Keep Rules
 # =====================================================================
 
 # Hide original source file names while preserving clean stack lines

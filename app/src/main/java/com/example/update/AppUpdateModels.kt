@@ -11,7 +11,7 @@ object AppUpdateDefaults {
 }
 
 /**
- * Complete 12-state lifecycle machine for the FinPlay Pro In-App Update System.
+ * Complete 12-state lifecycle machine for the FynPlay Pro In-App Update System.
  */
 enum class AppUpdateState {
     IDLE,

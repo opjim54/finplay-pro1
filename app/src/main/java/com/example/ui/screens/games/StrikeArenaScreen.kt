@@ -83,7 +83,7 @@ import com.example.data.games.StrikeArenaBluetoothManager
 import kotlinx.coroutines.launch
 
 /**
- * Fullscreen Landscape 2D Online, Bluetooth & Tournament Jetpack Shooter Screen for **FinPlay Strike Arena**.
+ * Fullscreen Landscape 2D Online, Bluetooth & Tournament Jetpack Shooter Screen for **FynPlay Strike Arena**.
  *
  * Bridges:
  * 1. Hardware-accelerated HTML5 2D Canvas Engine (`assets/strikearena/index.html`)
@@ -167,7 +167,7 @@ fun StrikeArenaScreen(
         btManager.refreshPairedAndStatus(playerDisplayName)
     }
 
-    // Lock screen to immersive landscape while inside FinPlay Strike Arena
+    // Lock screen to immersive landscape while inside FynPlay Strike Arena
     DisposableEffect(activity) {
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -333,7 +333,7 @@ fun StrikeArenaScreen(
                 val totalCoins = (baseReward + killBonus).coerceAtMost(250.0)
                 onAwardCoins(
                     totalCoins,
-                    "FinPlay Strike Arena ($mode) — ${if (isVictory) "Victory" else "Match"} ($kills Kills)"
+                    "FynPlay Strike Arena ($mode) — ${if (isVictory) "Victory" else "Match"} ($kills Kills)"
                 )
             }
         }
@@ -402,6 +402,16 @@ fun StrikeArenaScreen(
 
                     loadUrl("https://appassets.androidplatform.net/assets/strikearena/index.html")
                     webViewRef = this
+                }
+            },
+            onRelease = { webView ->
+                if (webViewRef === webView) webViewRef = null
+                runCatching {
+                    webView.stopLoading()
+                    webView.removeJavascriptInterface("AndroidStrike")
+                    webView.loadUrl("about:blank")
+                    webView.clearHistory()
+                    webView.destroy()
                 }
             }
         )
