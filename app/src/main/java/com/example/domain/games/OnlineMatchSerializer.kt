@@ -597,6 +597,8 @@ object OnlineMatchSerializer {
         "WAR_LAND" -> "{\"mode\":\"BATTLE_ROYALE\",\"maxPlayers\":20,\"players\":[]}"
         "STRIKE_ARENA" -> "{\"mode\":\"FFA\",\"mapId\":\"jungle_battlefield\",\"maxPlayers\":6,\"players\":[]}"
         "CAR_RACING" -> "{\"mode\":\"HIGHWAY_COMBAT\",\"distanceMeters\":5000,\"maxPlayers\":6,\"racers\":[]}"
+        "BADMINTON" -> "{\"mode\":\"BADMINTON_SINGLES\",\"maxPlayers\":2}"
+        "BADMINTON_DOUBLES" -> "{\"mode\":\"BADMINTON_DOUBLES\",\"maxPlayers\":4}"
         else -> "{}"
     }
 }

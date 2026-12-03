@@ -720,3 +720,22 @@ exports.voiceProviderHealth = onRequest(
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// FinPlay Badminton Pro — authoritative replay/verification of online rooms
+// ---------------------------------------------------------------------------
+const { onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const badmintonVerify = require('./badminton/verifyRoom');
+
+exports.verifyBadmintonRoom = onDocumentUpdated(
+  { document: 'multiplayer_rooms/{roomCode}', database: FIRESTORE_DATABASE_ID, region: 'us-central1' },
+  async (event) => {
+    const after = event.data && event.data.after ? event.data.after.data() : null;
+    if (!after || (after.gameType !== 'BADMINTON' && after.gameType !== 'BADMINTON_DOUBLES')) return;
+    try {
+      await badmintonVerify.handleRoomUpdate(db, sanitizeId(event.params.roomCode, 12), after, FieldValue);
+    } catch (e) {
+      console.error('verifyBadmintonRoom failed', event.params.roomCode, e);
+    }
+  }
+);

@@ -57,7 +57,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
         const val KEY_WDR_ROCKET = "play_wdr_rocket_enabled"
         const val KEY_WDR_BINANCE = "play_wdr_binance_enabled"
 
-        val ALL_INBUILT_GAME_IDS = listOf("LUDO", "SNAKES_LADDERS", "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR", "FRUIT_SLASH", "WAR_LAND", "STRIKE_ARENA", "CAR_RACING")
+        val ALL_INBUILT_GAME_IDS = listOf("LUDO", "SNAKES_LADDERS", "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR", "FRUIT_SLASH", "WAR_LAND", "STRIKE_ARENA", "CAR_RACING", "BADMINTON")
 
         const val OFFLINE_WIN_COINS = 25.0
         const val OFFLINE_DRAW_COINS = 12.0
@@ -126,6 +126,7 @@ class PlayWalletRepository(private val db: AppDatabase) {
                     maxConcurrentSeats = when (gameId) {
                         "WAR_LAND" -> 40
                         "STRIKE_ARENA", "CAR_RACING" -> 18
+                        "BADMINTON" -> 16
                         "LUDO" -> 15
                         "SNAKES_LADDERS", "FRUIT_SLASH" -> 12
                         else -> 10

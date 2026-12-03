@@ -43,6 +43,7 @@ object TournamentCommissionCalculator {
         "WAR_LAND" -> "WAR LAND"
         "STRIKE_ARENA" -> "STRIKE ARENA"
         "CAR_RACING" -> "APEX FURY 3D RACING"
+        "BADMINTON", "BADMINTON_DOUBLES" -> "FINPLAY BADMINTON PRO"
         "FREE_FIRE" -> "FREE FIRE"
         else -> gameId.trim().uppercase().replace("_", " ").ifBlank { "ARENA" }
     }

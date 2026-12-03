@@ -107,6 +107,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TournamentHubView(
+    initialCategory: String = "ALL",
     cloudTournaments: List<CloudTournamentDoc>,
     localTournaments: List<ExternalTournamentEntity>,
     myLocalEntries: List<ExternalTournamentEntryEntity>,
@@ -125,7 +126,7 @@ fun TournamentHubView(
 ) {
     val context = LocalContext.current
     var showCompleted by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf("ALL") }
+    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var joinTarget by remember { mutableStateOf<TournamentHubItem?>(null) }
     var rosterTarget by remember { mutableStateOf<TournamentHubItem?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -363,7 +364,8 @@ fun TournamentHubView(
                 "FRUIT_SLASH" to (if (isBn) "ফ্রুট স্ল্যাশ" else "Fruit Slash"),
                 "WAR_LAND" to (if (isBn) "ওয়ার ল্যান্ড" else "War Land"),
                 "STRIKE_ARENA" to (if (isBn) "স্ট্রাইক এরিনা ৬P" else "Strike Arena 6P"),
-                "CAR_RACING" to (if (isBn) "কার রেসিং ৩D" else "Apex Fury 3D")
+                "CAR_RACING" to (if (isBn) "কার রেসিং ৩D" else "Apex Fury 3D"),
+                "BADMINTON" to (if (isBn) "ব্যাডমিন্টন প্রো" else "Badminton Pro")
             )
             Row(
                 modifier = Modifier

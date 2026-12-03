@@ -155,7 +155,7 @@ private enum class AllGamesCategory { ALL, BOARD, STRATEGY, ACTION }
 private fun gameCategoryOf(game: ArenaGameId): AllGamesCategory = when (game) {
     ArenaGameId.LUDO, ArenaGameId.SNAKES_LADDERS, ArenaGameId.CARROM, ArenaGameId.BALL_POOL -> AllGamesCategory.BOARD
     ArenaGameId.SHOLO_GUTI, ArenaGameId.CHESS, ArenaGameId.CONNECT_FOUR -> AllGamesCategory.STRATEGY
-    ArenaGameId.WAR_LAND, ArenaGameId.FRUIT_SLASH, ArenaGameId.STRIKE_ARENA, ArenaGameId.CAR_RACING -> AllGamesCategory.ACTION
+    ArenaGameId.WAR_LAND, ArenaGameId.FRUIT_SLASH, ArenaGameId.STRIKE_ARENA, ArenaGameId.CAR_RACING, ArenaGameId.BADMINTON -> AllGamesCategory.ACTION
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -271,6 +271,9 @@ fun GamesArenaScreen(
     var showLeaderboardSheet by remember { mutableStateOf(false) }
     var showTransactionHistoryScreen by rememberSaveable { mutableStateOf(false) }
     var activeSkillTip by remember { mutableStateOf<String?>(null) }
+    // Badminton: tournament hub pre-filter and the scoring format chosen for the next online room
+    var hubCategoryFilter by remember { mutableStateOf("ALL") }
+    var badmintonOnlineFormat by remember { mutableStateOf("") }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(playFeedbackMessage) {
@@ -431,7 +434,8 @@ fun GamesArenaScreen(
         (fullscreenGame == ArenaGameId.WAR_LAND ||
             fullscreenGame == ArenaGameId.FRUIT_SLASH ||
             fullscreenGame == ArenaGameId.STRIKE_ARENA ||
-            fullscreenGame == ArenaGameId.CAR_RACING)
+            fullscreenGame == ArenaGameId.CAR_RACING ||
+            fullscreenGame == ArenaGameId.BADMINTON)
     ) {
         val settleWebGl: (GameMatchResult, Int, Boolean, Int) -> Unit = { outcome, score, vsBot, acc ->
             onRecordMatch(fullscreenGame.name, outcome, score, vsBot, acc)
@@ -560,6 +564,63 @@ fun GamesArenaScreen(
                         }
                     )
                 }
+                ArenaGameId.BADMINTON -> {
+                    BadmintonScreen(
+                        soundOn = soundEnabled,
+                        isBengali = gStrings.isBn,
+                        playerName = effectivePlayerName,
+                        localUid = onlineAuth?.uid ?: currentUserId.toString(),
+                        gameCoins = playWallet.gameBalance,
+                        launchMode = when {
+                            activeMatchFee > 0.0 -> "TOURNAMENT"
+                            activeMatchVsBot -> "BOT"
+                            else -> "LOBBY"
+                        },
+                        botAccuracy = activeMatchBotAccuracy,
+                        entryFee = activeMatchFee,
+                        voiceSecondsRemaining = voiceSecondsRemaining,
+                        equippedVoicePackLabel = equippedVoicePack?.voiceShortLabel.orEmpty(),
+                        equippedVoicePackGlyph = equippedVoicePack?.iconGlyph.orEmpty(),
+                        nameChangeCardCharges = nameChangeCardCharges,
+                        onConsumeVoiceSeconds = onConsumeVoiceSeconds,
+                        onUseNameChangeCard = onUseNameChangeCard,
+                        onQuickMatch = { type, format ->
+                            badmintonOnlineFormat = format
+                            if (onlineAuth == null) onSignInGoogleForOnline() else onQuickMatchOnline(type, selectedEntryFee)
+                        },
+                        onCreatePrivateRoom = { type, format ->
+                            badmintonOnlineFormat = format
+                            if (onlineAuth == null) onSignInGoogleForOnline() else onCreateOnlineRoom(type, false, 0.0)
+                        },
+                        onJoinRoom = { code ->
+                            if (onlineAuth == null) onSignInGoogleForOnline() else onJoinOnlineRoom(code)
+                        },
+                        onOpenTournamentHub = {
+                            activeGame = null
+                            activeMatchFee = 0.0
+                            activeMatchWinPrize = 0.0
+                            hubCategoryFilter = "BADMINTON"
+                            selectedHubTab = 1
+                        },
+                        onOpenTierLobby = {
+                            activeGame = null
+                            tierPickerGame = ArenaGameId.BADMINTON
+                        },
+                        onOpenLeaderboard = { showLeaderboardSheet = true },
+                        onOpenVoiceShop = {
+                            activeGame = null
+                            activeMatchFee = 0.0
+                            activeMatchWinPrize = 0.0
+                            selectedHubTab = 3
+                        },
+                        onRecordMatch = settleWebGl,
+                        onExit = {
+                            activeGame = null
+                            activeMatchFee = 0.0
+                            activeMatchWinPrize = 0.0
+                        }
+                    )
+                }
                 else -> {
                     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                         UniversalGameCommsStrip(
@@ -599,6 +660,51 @@ fun GamesArenaScreen(
                     }
                 }
             }
+        }
+        return
+    }
+
+    // Online FynPlay Badminton Pro rooms (1v1 & 2v2) run fullscreen with event-based sync
+    val badmintonRoom = activeOnlineRoom
+    if (badmintonRoom != null && onlineAuth != null && BadmintonRoomTypes.isBadminton(badmintonRoom.gameType)) {
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF050B18))) {
+            BadmintonScreen(
+                soundOn = soundEnabled,
+                isBengali = gStrings.isBn,
+                playerName = effectivePlayerName,
+                localUid = onlineAuth.uid,
+                gameCoins = playWallet.gameBalance,
+                launchMode = "ONLINE",
+                entryFee = 0.0,
+                preferredFormat = badmintonOnlineFormat,
+                activeOnlineRoom = badmintonRoom,
+                onlineEmojiReactions = activeRoomEmojiReactions,
+                voiceSecondsRemaining = voiceSecondsRemaining,
+                equippedVoicePackLabel = equippedVoicePack?.voiceShortLabel.orEmpty(),
+                equippedVoicePackGlyph = equippedVoicePack?.iconGlyph.orEmpty(),
+                nameChangeCardCharges = nameChangeCardCharges,
+                onConsumeVoiceSeconds = onConsumeVoiceSeconds,
+                onUseNameChangeCard = onUseNameChangeCard,
+                onLeaveOnlineRoom = onLeaveOnlineRoom,
+                onOpenLeaderboard = { showLeaderboardSheet = true },
+                onOpenVoiceShop = {
+                    onLeaveOnlineRoom()
+                    selectedHubTab = 3
+                },
+                onSubmitOnlineMove = onSubmitOnlineMove,
+                onSendOnlineEmoji = onSendOnlineEmoji,
+                onRecordMatch = { outcome, score, _, _ ->
+                    // Only verified results reach this callback (see BadmintonScreen)
+                    onRecordMatch("BADMINTON", outcome, score, false, 100)
+                    if (badmintonRoom.entryFee > 0.0) {
+                        onSettleTournamentMatch("BADMINTON", badmintonRoom.entryFee, outcome, null, false)
+                    } else {
+                        onAwardMatchCoins("BADMINTON", outcome, true)
+                        onRecordLeaderboardPoints("BADMINTON", outcome, score)
+                    }
+                },
+                onExit = onLeaveOnlineRoom
+            )
         }
         return
     }
@@ -1312,6 +1418,7 @@ fun GamesArenaScreen(
                                             item(key = "featured_spotlight_carousel") {
                                                 val featuredGames = remember {
                                                     listOf(
+                                                        ArenaGameId.BADMINTON,
                                                         ArenaGameId.WAR_LAND,
                                                         ArenaGameId.CAR_RACING,
                                                         ArenaGameId.STRIKE_ARENA,
@@ -1366,6 +1473,12 @@ fun GamesArenaScreen(
                                                                     GameSoundEngine.play(GameSoundEffect.TAP)
                                                                     if (isDeviceRestricted) {
                                                                         onShowSecurityDetails()
+                                                                    } else if (game == ArenaGameId.BADMINTON) {
+                                                                        // Badminton has its own full lobby (modes, career, practice, online)
+                                                                        activeMatchFee = 0.0
+                                                                        activeMatchWinPrize = 0.0
+                                                                        activeMatchVsBot = false
+                                                                        activeGame = game
                                                                     } else {
                                                                         onRefreshLiveSeats()
                                                                         tierPickerGame = game
@@ -1546,6 +1659,11 @@ fun GamesArenaScreen(
                                                                 GameSoundEngine.play(GameSoundEffect.TAP)
                                                                 if (isDeviceRestricted) {
                                                                     onShowSecurityDetails()
+                                                                } else if (game == ArenaGameId.BADMINTON) {
+                                                                    activeMatchFee = 0.0
+                                                                    activeMatchWinPrize = 0.0
+                                                                    activeMatchVsBot = false
+                                                                    activeGame = game
                                                                 } else {
                                                                     onRefreshLiveSeats()
                                                                     tierPickerGame = game
@@ -1569,6 +1687,7 @@ fun GamesArenaScreen(
                                     }
 
                                     1 -> TournamentHubView(
+                                        initialCategory = hubCategoryFilter,
                                         cloudTournaments = cloudTournaments,
                                         localTournaments = externalTournaments,
                                         myLocalEntries = myExternalEntries,
@@ -1816,6 +1935,18 @@ fun GamesArenaScreen(
                                             onRepairCarWithCoins = onRepairCarWithCoins,
                                             onRecordMatch = settleAndRecord,
                                             onBackToHub = { activeGame = null }
+                                        )
+                                        // Normally shown fullscreen above; kept for exhaustiveness
+                                        ArenaGameId.BADMINTON -> BadmintonScreen(
+                                            soundOn = soundEnabled,
+                                            isBengali = gStrings.isBn,
+                                            playerName = effectivePlayerName,
+                                            localUid = onlineAuth?.uid ?: currentUserId.toString(),
+                                            gameCoins = playWallet.gameBalance,
+                                            botAccuracy = activeMatchBotAccuracy,
+                                            entryFee = activeMatchFee,
+                                            onRecordMatch = settleAndRecord,
+                                            onExit = { activeGame = null }
                                         )
                                     }
                                 }
@@ -2314,7 +2445,7 @@ private fun ActiveGameHeroHeader(
     val recommendedSkillId = when (game) {
         ArenaGameId.CHESS, ArenaGameId.SHOLO_GUTI, ArenaGameId.CONNECT_FOUR -> PlayArmoryCatalog.SKILL_CHESS_HINT
         ArenaGameId.LUDO, ArenaGameId.SNAKES_LADDERS -> PlayArmoryCatalog.SKILL_LUDO_REROLL
-        ArenaGameId.WAR_LAND, ArenaGameId.CARROM, ArenaGameId.BALL_POOL, ArenaGameId.FRUIT_SLASH, ArenaGameId.STRIKE_ARENA, ArenaGameId.CAR_RACING -> PlayArmoryCatalog.SKILL_UNDO_PASS
+        ArenaGameId.WAR_LAND, ArenaGameId.CARROM, ArenaGameId.BALL_POOL, ArenaGameId.FRUIT_SLASH, ArenaGameId.STRIKE_ARENA, ArenaGameId.CAR_RACING, ArenaGameId.BADMINTON -> PlayArmoryCatalog.SKILL_UNDO_PASS
     }
     val recommendedSkill = PlayArmoryCatalog.itemById(recommendedSkillId)
     val chargeCount = skillCharges[recommendedSkillId] ?: 0

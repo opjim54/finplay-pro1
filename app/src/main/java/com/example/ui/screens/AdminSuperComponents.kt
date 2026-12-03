@@ -831,6 +831,7 @@ fun AdminTournamentsAndBotsTab(
                                     "WAR_LAND" to "War Land 3D (20P)",
                                     "STRIKE_ARENA" to "Strike Arena (6P)",
                                     "CAR_RACING" to "Apex Fury 3D (6P)",
+                                    "BADMINTON" to "Badminton Pro (1v1/2v2)",
                                     "PUBG" to "PUBG"
                                 ).forEach { (catCode, label) ->
                                     FilterChip(
@@ -908,6 +909,13 @@ fun AdminTournamentsAndBotsTab(
                                                     title = "Apex Fury 3D Highway Combat Cup"
                                                     slots = "24"
                                                     perKill = "10"
+                                                }
+                                                "BADMINTON" -> {
+                                                    // the scoring ruleset is part of the mode label: 3x15 / 3x21 (AUTO = by BWF date)
+                                                    mode = "SINGLES • 3x21"
+                                                    title = "FynPlay Badminton Pro Open"
+                                                    slots = "32"
+                                                    perKill = "0"
                                                 }
                                                 else -> {
                                                     mode = "SQUAD"

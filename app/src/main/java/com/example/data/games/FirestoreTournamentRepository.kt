@@ -330,7 +330,7 @@ class FirestoreTournamentRepository(
         const val COLLECTION_TOURNAMENT_LEADERBOARD = "tournament_leaderboard"
 
         val ALLOWED_GAME_CATEGORIES = setOf(
-            "FREE_FIRE", "LUDO", "CHESS", "SHOLO_GUTI", "PUBG", "EFOOTBALL", "ESPORTS", "CARROM", "BALL_POOL", "CONNECT_FOUR", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "STRIKE_ARENA", "CAR_RACING"
+            "FREE_FIRE", "LUDO", "CHESS", "SHOLO_GUTI", "PUBG", "EFOOTBALL", "ESPORTS", "CARROM", "BALL_POOL", "CONNECT_FOUR", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "STRIKE_ARENA", "CAR_RACING", "BADMINTON"
         )
 
         fun stableDocIdForLocal(localTournamentId: Long): String = "tour_local_${localTournamentId.coerceAtLeast(1L)}"

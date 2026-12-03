@@ -110,6 +110,7 @@ fun GameLobbyModalSheet(
             ArenaGameId.CARROM -> 95
             ArenaGameId.STRIKE_ARENA -> 42
             ArenaGameId.CAR_RACING -> 55
+            ArenaGameId.BADMINTON -> 70
             else -> 75
         }
     }
@@ -658,6 +659,13 @@ fun GameLobbyModalSheet(
                                     42 to (if (gStrings.isBn) "নুব বট (Noob)" else "Noob Bot"),
                                     65 to (if (gStrings.isBn) "মধ্যম" else "Medium"),
                                     90 to (if (gStrings.isBn) "প্রো" else "Hard")
+                                )
+                                // accuracy -> badminton AI level: <45 Beginner, <60 Easy, <75 Medium, <90 Hard, else Professional
+                                ArenaGameId.BADMINTON -> listOf(
+                                    55 to (if (gStrings.isBn) "সহজ" else "Easy"),
+                                    70 to (if (gStrings.isBn) "মধ্যম" else "Medium"),
+                                    85 to (if (gStrings.isBn) "কঠিন" else "Hard"),
+                                    95 to (if (gStrings.isBn) "প্রফেশনাল 🔥" else "Professional 🔥")
                                 )
                                 ArenaGameId.CAR_RACING -> listOf(
                                     45 to (if (gStrings.isBn) "ক্যাজুয়াল রেসার" else "Casual AI"),

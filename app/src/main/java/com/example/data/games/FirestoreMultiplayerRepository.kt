@@ -121,8 +121,8 @@ class FirestoreMultiplayerRepository(
             "WAR_LAND" -> MAX_PLAYERS_WAR_LAND
             "STRIKE_ARENA", "CAR_RACING" -> 6
             "LUDO" -> 5
-            "SNAKES_LADDERS", "FRUIT_SLASH" -> 4
-            "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR" -> 2
+            "SNAKES_LADDERS", "FRUIT_SLASH", "BADMINTON_DOUBLES" -> 4
+            "CARROM", "BALL_POOL", "SHOLO_GUTI", "CHESS", "CONNECT_FOUR", "BADMINTON" -> 2
             else -> 2
         }
 

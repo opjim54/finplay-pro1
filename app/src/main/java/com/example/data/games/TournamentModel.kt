@@ -28,7 +28,8 @@ enum class TournamentGameType(val wireValue: String, val displayName: String) {
     FRUIT_SLASH("FRUIT_SLASH", "Fruit Slash 3D"),
     WAR_LAND("WAR_LAND", "WarLand 3D"),
     STRIKE_ARENA("STRIKE_ARENA", "FynPlay Strike Arena"),
-    CAR_RACING("CAR_RACING", "Apex Fury 3D Racing");
+    CAR_RACING("CAR_RACING", "Apex Fury 3D Racing"),
+    BADMINTON("BADMINTON", "FynPlay Badminton Pro");
 
     companion object {
         val ALLOWED_WIRE_VALUES: Set<String> = entries.map { it.wireValue }.toSet()

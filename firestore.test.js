@@ -1621,5 +1621,7 @@ test('MultiplayerRoomDoc per-game max player caps: War Land 20P, Strike Arena/Ca
   await verifyGameCap('SNKE04', 'SNAKES_LADDERS', 4);
   await verifyGameCap('FRUT04', 'FRUIT_SLASH', 4);
   await verifyGameCap('CHSS02', 'CHESS', 2);
+  await verifyGameCap('BADM02', 'BADMINTON', 2);
+  await verifyGameCap('BDBL04', 'BADMINTON_DOUBLES', 4);
 });
 

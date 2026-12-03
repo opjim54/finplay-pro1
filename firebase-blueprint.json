@@ -187,7 +187,7 @@
         },
         "gameType": {
           "type": "string",
-          "enum": ["LUDO", "CHESS", "SHOLO_GUTI", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "CONNECT_FOUR", "BALL_POOL", "STRIKE_ARENA", "CAR_RACING"],
+          "enum": ["LUDO", "CHESS", "SHOLO_GUTI", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "CONNECT_FOUR", "BALL_POOL", "STRIKE_ARENA", "CAR_RACING", "BADMINTON", "BADMINTON_DOUBLES"],
           "description": "Game type hosted in this room."
         },
         "hostUid": {
@@ -209,7 +209,7 @@
         "memberUids": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Array of participant UIDs capped per game (WAR_LAND: 20, STRIKE_ARENA/CAR_RACING: 6, LUDO: 5, SNAKES_LADDERS/FRUIT_SLASH: 4, 1v1 games: 2)."
+          "description": "Array of participant UIDs capped per game (WAR_LAND: 20, STRIKE_ARENA/CAR_RACING: 6, LUDO: 5, SNAKES_LADDERS/FRUIT_SLASH/BADMINTON_DOUBLES: 4, 1v1 games incl. BADMINTON: 2)."
         },
         "publicRoom": {
           "type": "boolean",

@@ -94,3 +94,32 @@ python3 scripts/gen_strike_sfx.py app/src/main/assets/strikearena/audio
 ## If you later add recorded CC0 packs
 Recommended CC0 sources: Kenney Impact / Sci-Fi / Interface Sounds (https://kenney.nl), SFX Akalan (https://sfx.akalan.dev).
 Drop files in with the same names (or as `name__N.wav` variations, then raise the count in `SOUND_VARIANTS`) and list each file's source URL and license here.
+
+---
+
+# FynPlay Badminton Pro — Audio Licenses
+
+All badminton audio is **synthesised at runtime** with the Web Audio API in
+`app/src/main/assets/badminton/js/bm_audio.js` (original work, no recordings, no third-party samples):
+
+| Effect | Variations / technique | License |
+|---|---|---|
+| Racket–shuttle contact (light / normal / smash / net shot) | band-passed string "ping" + cork "tock" + frame body, randomised pitch & Q per hit | Original — CC0 1.0 |
+| Racket swing whoosh | swept band-pass noise, power-scaled | Original — CC0 1.0 |
+| Shoe squeaks, footsteps, lunges, landing | FM chirps + low thumps, random pitch/length, rate-limited | Original — CC0 1.0 |
+| Shuttle landing, net contact | short filtered bursts | Original — CC0 1.0 |
+| Hall ambience, crowd murmur, cheer, applause, "oooh" | modulated noise beds, granular claps, formant-ish voices; convolution reverb from a generated impulse | Original — CC0 1.0 |
+| Umpire whistle & menu sounds (click, confirm, ready, reward, error, countdown) | oscillator tones | Original — CC0 1.0 |
+| Umpire calls ("Love all, play", "Service over", scores) | the device's built-in text-to-speech (`speechSynthesis`); chime fallback | Platform TTS, no file shipped |
+
+- Independent volume buses: master, racket & court SFX, crowd, menu, umpire voice. A compressor keeps crowd beds under gameplay sounds; voices are pooled (max 24) and rate-limited to avoid excessive repeats.
+- **No files were downloaded.** The build environment used for this change cannot reach soundspool.com, playermotion.games or kenney.nl, so none of the suggested packs were previewed, licensed or bundled. The paid PlayerMotion badminton pack was **not purchased**.
+
+### Optional: adding licensed recordings later
+1. Put `.ogg` files into `app/src/main/assets/badminton/audio/` using these names: `hit_light, hit_normal, hit_smash, hit_net_shot, whoosh, net_touch, land, squeak, step, crowd_loop, applause, cheer, whistle, ui_click, ui_confirm, reward`.
+2. List the names in `app/src/main/assets/badminton/audio/manifest.json` (`"files": [...]`). Only listed files are requested; anything missing keeps the synthesised version.
+3. Add a row per file below with source URL, author and license (e.g. Kenney Impact/Interface Sounds are CC0; the SoundSpool "badminton hit" page is listed as CC0 — verify on the page before use).
+
+| File | Source URL | Author | License | Attribution required |
+|---|---|---|---|---|
+| _(none bundled yet)_ | | | | |

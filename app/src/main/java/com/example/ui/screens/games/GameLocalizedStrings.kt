@@ -15,7 +15,8 @@ enum class ArenaGameId {
     FRUIT_SLASH,
     WAR_LAND,
     STRIKE_ARENA,
-    CAR_RACING
+    CAR_RACING,
+    BADMINTON
 }
 
 data class GameRuleSection(val heading: String, val bullets: List<String>)
@@ -134,6 +135,7 @@ data class GameUiStrings(
         ArenaGameId.WAR_LAND -> if (isBn) "ওয়ার ল্যান্ড (3D ব্যাটল রয়্যাল)" else "War Land (3D Battle Royale)"
         ArenaGameId.STRIKE_ARENA -> if (isBn) "FynPlay স্ট্রাইক এরিনা (6P 2D শুটার)" else "FynPlay Strike Arena (6P 2D Shooter)"
         ArenaGameId.CAR_RACING -> if (isBn) "অ্যাপেক্স ফিউরি 3D রেসিং" else "Apex Fury 3D Racing"
+        ArenaGameId.BADMINTON -> if (isBn) "FynPlay ব্যাডমিন্টন প্রো 3D" else "FynPlay Badminton Pro 3D"
     }
 
     fun gameSubtitle(id: ArenaGameId): String = when (id) {
@@ -148,6 +150,7 @@ data class GameUiStrings(
         ArenaGameId.WAR_LAND -> if (isBn) "ম্যাক্স ২০ জন (২০P ব্যাটল রয়্যাল) • রিকন ড্রোন, গ্লু-ওয়াল স্কিন ও কাস্টম HUD" else "Max 20P Battle Royale • 3D Open World, Recon Drone, Gloo Walls & Custom HUD"
         ArenaGameId.STRIKE_ARENA -> if (isBn) "ম্যাক্স ৬ জন একসাথে • 2D জেটপ্যাক শুটার, ব্লুটুথ কাস্টম, অনলাইন, টুর্নামেন্ট ও ভয়েস চ্যাট" else "Max 6P Jetpack Shooter • Bluetooth Custom, Online, Tournament & Agora Voice Chat"
         ArenaGameId.CAR_RACING -> if (isBn) "ম্যাক্স ৬ জন • ৩D হাইওয়ে কমব্যাট, ৪ ক্যামেরা, কার গান, রকেট লঞ্চার ও ৬P স্কোয়াড" else "3D WebGL Highway Combat • 4 Cams, Car Guns, Rockets, Coin Repair & 6P Squad"
+        ArenaGameId.BADMINTON -> if (isBn) "সিঙ্গেলস ও ডাবলস • রিয়েল শাটল ফিজিক্স, ৫ লেভেল AI, ক্যারিয়ার, প্র্যাকটিস ও অনলাইন ১v১/২v২" else "Singles & Doubles • Real Shuttle Physics, 5-Level AI, Career, Practice & Online 1v1/2v2"
     }
 
     fun gameBadge(id: ArenaGameId): String = when (id) {
@@ -162,6 +165,7 @@ data class GameUiStrings(
         ArenaGameId.WAR_LAND -> if (isBn) "২০P রয়্যাল" else "20P ROYALE"
         ArenaGameId.STRIKE_ARENA -> if (isBn) "৬P জেটপ্যাক" else "6P JETPACK"
         ArenaGameId.CAR_RACING -> if (isBn) "৬P ৩D রেস" else "6P 3D RACE"
+        ArenaGameId.BADMINTON -> if (isBn) "১v১ / ২v২ স্পোর্টস" else "1v1 • 2v2 SPORT"
     }
 
     fun bannerResFor(id: ArenaGameId): Int = when (id) {
@@ -176,6 +180,7 @@ data class GameUiStrings(
         ArenaGameId.WAR_LAND -> R.drawable.banner_warland_3d
         ArenaGameId.STRIKE_ARENA -> R.drawable.img_banner_strike_arena_1795845908324
         ArenaGameId.CAR_RACING -> R.drawable.img_banner_car_racing_1795877796333
+        ArenaGameId.BADMINTON -> R.drawable.banner_badminton_pro
     }
 
     fun iconResFor(id: ArenaGameId): Int = when (id) {
@@ -190,6 +195,7 @@ data class GameUiStrings(
         ArenaGameId.WAR_LAND -> R.drawable.banner_warland_3d
         ArenaGameId.STRIKE_ARENA -> R.drawable.img_icon_strike_arena_1795845911281
         ArenaGameId.CAR_RACING -> R.drawable.img_icon_car_racing_1795877795911
+        ArenaGameId.BADMINTON -> R.drawable.icon_badminton_pro
     }
 
     fun botTier(accuracy: Int): String = when {
@@ -756,6 +762,61 @@ data class GameUiStrings(
                     listOf(
                         "Collision and combat damage persists on your chassis HP. Spend earned Game Coins in the Pit Garage or Shop to repair your car back to 100% HP.",
                         "Play Offline vs AI, 6P Bluetooth Custom Squad, Online Cloud Multiplayer, or Cash Tournaments with Agora Voice Chat. Full 6-player sessions auto-open parallel Session #2, #3!"
+                    )
+                )
+            )
+        }
+        ArenaGameId.BADMINTON -> if (isBn) {
+            "FynPlay ব্যাডমিন্টন প্রো • সিঙ্গেলস ও ডাবলস, BWF নিয়মে স্কোরিং" to listOf(
+                GameRuleSection(
+                    "স্কোরিং (র‍্যালি পয়েন্ট)",
+                    listOf(
+                        "প্রতিটি র‍্যালিতে একটি পয়েন্ট। তিন গেমের মধ্যে দুই গেম জিতলে ম্যাচ জয়।",
+                        "৩×২১ (লিগেসি): ২০-২০ হলে ২ পয়েন্টের লিড লাগবে, ২৯-২৯ এ পরের পয়েন্টে গেম শেষ। ১১ পয়েন্টে বিরতি।",
+                        "৩×১৫ (BWF, ৪ জানুয়ারি ২০২৭ থেকে): ১৪-১৪ হলে ২ পয়েন্টের লিড লাগবে, ২০-২০ এ পরের পয়েন্টে গেম শেষ। ৮ পয়েন্টে বিরতি।",
+                        "শেষ গেমে লিডার ১১ (৩×২১) বা ৮ (৩×১৫) পয়েন্টে পৌঁছালে কোর্ট বদল।"
+                    )
+                ),
+                GameRuleSection(
+                    "সার্ভিস ও ফল্ট",
+                    listOf(
+                        "সার্ভারের স্কোর জোড় হলে ডান কোর্ট, বিজোড় হলে বাম কোর্ট থেকে কোণাকুণি সার্ভ।",
+                        "সার্ভের সময় শাটল ১.১৫ মিটারের নিচে আঘাত করতে হবে। সিঙ্গেলসে লম্বা-সরু, ডাবলসে ছোট-চওড়া সার্ভিস কোর্ট।",
+                        "শাটল নেটে লাগলে, বাইরে পড়লে, সিলিংয়ে লাগলে বা শরীরে লাগলে ফল্ট।"
+                    )
+                ),
+                GameRuleSection(
+                    "কন্ট্রোল",
+                    listOf(
+                        "বাম জয়স্টিকে মুভ করুন; রিং ছোট হয়ে মিলে গেলে শট বাটন চাপুন — টাইমিং যত নিখুঁত, শট তত ভালো।",
+                        "শট নেওয়ার মুহূর্তে জয়স্টিকের দিক অনুযায়ী বাম/ডান ও গভীরতা নির্ধারণ হয়। সেটিংস থেকে জেসচার কন্ট্রোল ও HUD এডিটর ব্যবহার করুন।"
+                    )
+                )
+            )
+        } else {
+            "FynPlay Badminton Pro • Singles & Doubles with official BWF scoring" to listOf(
+                GameRuleSection(
+                    "Scoring (rally point)",
+                    listOf(
+                        "Every rally scores a point. Best of three games wins the match.",
+                        "3×21 (legacy): at 20-all a 2-point lead is needed; at 29-all the next point wins. Interval at 11.",
+                        "3×15 (BWF from 4 January 2027): at 14-all a 2-point lead is needed; at 20-all the next point wins. Interval at 8.",
+                        "In the deciding game players change ends when the leader reaches 11 (3×21) or 8 (3×15)."
+                    )
+                ),
+                GameRuleSection(
+                    "Service & faults",
+                    listOf(
+                        "Serve diagonally from the right court on an even score, left court on an odd score.",
+                        "The shuttle must be struck below 1.15 m when serving. Singles uses the long & narrow service court, doubles the short & wide one.",
+                        "Net, out, ceiling and body contacts are faults."
+                    )
+                ),
+                GameRuleSection(
+                    "Controls",
+                    listOf(
+                        "Move with the left joystick and press a shot as the timing ring closes. Better timing and positioning mean better shots.",
+                        "The joystick direction at the stroke steers placement (left/right, short/deep). Gesture controls and the custom HUD editor are in Settings."
                     )
                 )
             )

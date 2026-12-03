@@ -346,7 +346,7 @@ service cloud.firestore {
         data.roomCode is string &&
         data.roomCode == roomId &&
         data.roomCode.size() == 6 &&
-        data.gameType in ['LUDO', 'CHESS', 'SHOLO_GUTI', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING'] &&
+        data.gameType in ['LUDO', 'CHESS', 'SHOLO_GUTI', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING', 'BADMINTON', 'BADMINTON_DOUBLES'] &&
         data.hostUid is string &&
         data.hostUid.size() >= 1 &&
         data.hostUid.size() <= 128 &&
@@ -398,7 +398,7 @@ service cloud.firestore {
       return gameType == 'WAR_LAND' ? 20
         : (gameType in ['STRIKE_ARENA', 'CAR_RACING'] ? 6
         : (gameType == 'LUDO' ? 5
-        : (gameType in ['SNAKES_LADDERS', 'FRUIT_SLASH'] ? 4 : 2)));
+        : (gameType in ['SNAKES_LADDERS', 'FRUIT_SLASH', 'BADMINTON_DOUBLES'] ? 4 : 2)));
     }
 
     function isJoiningWaitingRoom() {
@@ -421,7 +421,7 @@ service cloud.firestore {
     function isSubmittingTurnMove() {
       return resource.data.status == 'PLAYING' &&
         request.auth.uid in resource.data.memberUids &&
-        (resource.data.turnUid == request.auth.uid || resource.data.gameType in ['STRIKE_ARENA', 'CAR_RACING', 'WAR_LAND', 'FRUIT_SLASH']) &&
+        (resource.data.turnUid == request.auth.uid || resource.data.gameType in ['STRIKE_ARENA', 'CAR_RACING', 'WAR_LAND', 'FRUIT_SLASH', 'BADMINTON', 'BADMINTON_DOUBLES']) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'statePayload', 'turnUid', 'moveCount', 'lastMoveSummary', 'status', 'winnerUid', 'updatedAt'
         ]) &&
@@ -449,6 +449,12 @@ service cloud.firestore {
            request.resource.data.winnerUid in resource.data.memberUids &&
            request.resource.data.winnerUid != request.auth.uid)
         );
+    }
+
+    // ---- FinPlay Badminton Pro: server-side match verification (written only by Cloud Functions) ----
+    match /badminton_match_audit/{roomId} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid in resource.data.memberUids);
+      allow write: if false;
     }
 
     match /multiplayer_rooms/{roomId} {
@@ -600,7 +606,7 @@ service cloud.firestore {
         data.title.size() >= 1 &&
         data.title.size() <= 120 &&
         data.gameType in [
-          'FREE_FIRE', 'LUDO', 'CHESS', 'SHOLO_GUTI', 'PUBG', 'EFOOTBALL', 'ESPORTS', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING'
+          'FREE_FIRE', 'LUDO', 'CHESS', 'SHOLO_GUTI', 'PUBG', 'EFOOTBALL', 'ESPORTS', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING', 'BADMINTON'
         ] &&
         data.entryFee is number &&
         data.entryFee >= 0 &&
@@ -617,7 +623,7 @@ service cloud.firestore {
         data.startTime is timestamp &&
         data.status in ['UPCOMING', 'LIVE', 'COMPLETED'] &&
         (!('gameCategory' in data) || data.gameCategory in [
-          'FREE_FIRE', 'LUDO', 'CHESS', 'SHOLO_GUTI', 'PUBG', 'EFOOTBALL', 'ESPORTS', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING'
+          'FREE_FIRE', 'LUDO', 'CHESS', 'SHOLO_GUTI', 'PUBG', 'EFOOTBALL', 'ESPORTS', 'CARROM', 'SNAKES_LADDERS', 'FRUIT_SLASH', 'WAR_LAND', 'CONNECT_FOUR', 'BALL_POOL', 'STRIKE_ARENA', 'CAR_RACING', 'BADMINTON'
         ]) &&
         (!('modeLabel' in data) || (data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 48)) &&
         (!('mapName' in data) || (data.mapName is string && data.mapName.size() >= 1 && data.mapName.size() <= 64)) &&
