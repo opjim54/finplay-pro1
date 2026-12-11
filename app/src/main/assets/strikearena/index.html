@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FynPlay Strike Arena</title>
+  <link rel="stylesheet" href="css/strike.css" />
+</head>
+<body>
+  <canvas id="strike-battle-canvas"></canvas>
+
+  <!-- ═══ PRE-MATCH LOBBY, ARSENAL & SOLDIER STUDIO ═══ -->
+  <div id="lobby-screen">
+    <div class="lobby-topbar">
+      <div class="brand-title">
+        <span>⚔️ FYNPLAY STRIKE ARENA</span>
+        <span class="brand-badge">6P JETPACK</span>
+      </div>
+      <div class="lobby-actions-row">
+        <div class="player-name-pill" onclick="StrikeGameEngine.requestNameChange()">
+          <span>🎖️</span>
+          <span id="lobby-player-name-label">Commando</span>
+          <span id="lobby-name-card-badge">Buy Card</span>
+        </div>
+        <button class="btn-accent" onclick="window.AndroidStrike && window.AndroidStrike.openArmoryShop()">🛒 Armory</button>
+        <button class="btn-secondary" onclick="StrikeHudEditor.toggleEditMode()">🎛️ Customize HUD</button>
+        <button class="btn-secondary" onclick="window.AndroidStrike && window.AndroidStrike.exitToArena()">✕ Exit</button>
+      </div>
+    </div>
+
+    <div class="lobby-main-grid">
+      <!-- Left: Live Soldier Preview & Quick Steppers -->
+      <div class="lobby-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="section-heading">Mini Militia Studio</span>
+          <button class="btn-secondary" style="padding:3px 8px;font-size:10px;" onclick="StrikeGameEngine.randomizeAppearance()">🎲 Random</button>
+        </div>
+
+        <!-- Military Rank Progression Banner -->
+        <div id="lobby-rank-banner" style="display:flex;align-items:center;gap:8px;background:rgba(15,23,42,0.85);border:1px solid #F59E0B;border-radius:10px;padding:6px 8px;margin-bottom:6px;">
+          <canvas id="lobby-rank-badge" width="34" height="34" style="width:34px;height:34px;flex:none;"></canvas>
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;">
+              <span id="lobby-rank-title" style="color:#FDE047;">Recruit (Lv 1)</span>
+              <span id="lobby-rank-kills" style="color:#94A3B8;">0/150 XP</span>
+            </div>
+            <div style="height:4px;background:#334155;border-radius:3px;overflow:hidden;margin-top:2px;">
+              <div id="lobby-rank-progress" style="width:0%;height:100%;background:linear-gradient(90deg,#F59E0B,#10B981);"></div>
+            </div>
+          </div>
+        </div>
+
+        <canvas id="customizer-preview-canvas" width="220" height="145"></canvas>
+        <div class="stepper-list">
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('faceType', -1)">‹</button>
+            <span id="mm-label-faceType" class="stepper-val">😊 Hasi (Smile)</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('faceType', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('beardStyle', -1)">‹</button>
+            <span id="mm-label-beardStyle" class="stepper-val">Clean Shaven</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('beardStyle', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('mustacheStyle', -1)">‹</button>
+            <span id="mm-label-mustacheStyle" class="stepper-val">No Mustache</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('mustacheStyle', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('hairStyle', -1)">‹</button>
+            <span id="mm-label-hairStyle" class="stepper-val">Crew Cut</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('hairStyle', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('hairColor', -1)">‹</button>
+            <span id="mm-label-hairColor" class="stepper-val">Midnight Black</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('hairColor', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('helmetType', -1)">‹</button>
+            <span id="mm-label-helmetType" class="stepper-val">No Helmet</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('helmetType', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('outfitColor', -1)">‹</button>
+            <span id="mm-label-outfitColor" class="stepper-val">Jungle Olive</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('outfitColor', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('vestArmor', -1)">‹</button>
+            <span id="mm-label-vestArmor" class="stepper-val">Kevlar Slate</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('vestArmor', 1)">›</button>
+          </div>
+          <div class="stepper-row">
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('backpackJet', -1)">‹</button>
+            <span id="mm-label-backpackJet" class="stepper-val">Rocket Jet</span>
+            <button class="stepper-btn" onclick="StrikeGameEngine.cycleAppearanceSlot('backpackJet', 1)">›</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: 15-Slot Soldier Studio & 36-Gun Arsenal -->
+      <div class="lobby-card">
+        <span class="section-heading">Loadout Arsenal (36 Guns • 4 Grenades)</span>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;">
+          <div class="cust-field">
+            <label for="loadout-primary-select">Primary Weapon</label>
+            <select id="loadout-primary-select"></select>
+          </div>
+          <div class="cust-field">
+            <label for="loadout-secondary-select">Secondary Weapon</label>
+            <select id="loadout-secondary-select"></select>
+          </div>
+          <div class="cust-field">
+            <label for="loadout-grenade-select">Tactical Grenade</label>
+            <select id="loadout-grenade-select"></select>
+          </div>
+        </div>
+        <span class="section-heading" style="margin-top:4px;">15-Slot Gear Customizer</span>
+        <div id="customizer-slots-grid"></div>
+      </div>
+
+      <!-- Right: Map & Match Launch -->
+      <div class="lobby-card">
+        <span class="section-heading">Battlefield &amp; Mode</span>
+        <div class="cust-field">
+          <label for="lobby-map-select">Select Map (7 Arenas)</label>
+          <select id="lobby-map-select" class="strike-select"></select>
+        </div>
+        <div class="cust-field">
+          <label for="lobby-bot-diff">Bot AI Difficulty</label>
+          <select id="lobby-bot-diff" class="strike-select" onchange="StrikeGameEngine.getMatchConfig().botDifficulty = this.value">
+            <option value="NOOB" selected>Friendly (Casual)</option>
+            <option value="EASY">Recruit (Easy)</option>
+            <option value="MEDIUM">Commando (Medium)</option>
+            <option value="HARD">SpecOps (Hard)</option>
+          </select>
+        </div>
+
+        <button class="btn-primary" onclick="StrikeGameEngine.startMatch({ mode: 'FFA' })">▶ PLAY FREE-FOR-ALL (6P)</button>
+        <div class="mode-grid">
+          <button class="btn-secondary" onclick="StrikeGameEngine.startMatch({ mode: 'TDM' })">🛡️ 3v3 Team DM</button>
+          <button class="btn-secondary" onclick="StrikeGameEngine.startMatch({ mode: 'PRACTICE' })">🎯 Practice</button>
+          <button class="btn-secondary" onclick="window.AndroidStrike ? window.AndroidStrike.openBluetoothSheet() : StrikeGameEngine.startMatch({ mode: 'BLUETOOTH' })">📶 Bluetooth 6P</button>
+          <button class="btn-secondary" onclick="window.AndroidStrike ? window.AndroidStrike.openOnlineRoomSheet() : StrikeGameEngine.startMatch({ mode: 'ONLINE' })">🌐 Online 6P</button>
+        </div>
+        <button class="btn-accent" onclick="window.AndroidStrike ? window.AndroidStrike.openTournamentSheet() : StrikeGameEngine.startMatch({ mode: 'TOURNAMENT' })">🏆 Tournament Arena</button>
+        <div style="display:flex;gap:6px;margin-top:auto;">
+          <button class="btn-secondary" style="flex:1;" onclick="StrikeHudEditor.applyPreset('RIGHT')">Right HUD</button>
+          <button class="btn-secondary" style="flex:1;" onclick="StrikeHudEditor.applyPreset('LEFT')">Left HUD</button>
+          <button class="btn-secondary" style="flex:1;" onclick="StrikeHudEditor.applyPreset('CLAW')">4-Finger Claw</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ COMBAT HUD LAYER ═══ -->
+  <div id="combat-hud-layer" style="display:none;">
+    <div class="hud-top-bar">
+      <div class="hud-status-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800;">
+          <span id="hud-player-rank-badge" style="color:#FDE047;font-size:11px;font-weight:900;">★ Recruit</span>
+          <span id="hud-weapon-name">M4A1 Strike</span>
+          <span id="hud-ammo-text" style="color:#FDE047;">30 / 150</span>
+        </div>
+        <div class="bar-track"><div id="hud-hp-fill" class="bar-fill"></div></div>
+        <div class="bar-track" style="height:4px;"><div id="hud-shield-fill" class="bar-fill"></div></div>
+        <div class="bar-track" style="height:4px;"><div id="hud-fuel-fill" class="bar-fill"></div></div>
+      </div>
+
+      <div class="hud-center-meta">
+        <span id="hud-match-timer" style="color:#38BDF8;">3:30</span>
+        <span>|</span>
+        <span id="hud-score-summary">K: 0 | D: 0 | 6/6 P</span>
+        <button class="hud-mini-pill" onclick="StrikeGameEngine.pauseMatch(true)">⏸</button>
+      </div>
+
+      <div class="hud-voice-bar">
+        <span id="hud-voice-status-text" class="hud-mini-pill">VOICE READY • 30m</span>
+        <button id="hud-voice-mic-btn" class="hud-mini-pill" onclick="StrikeNetVoice.toggleMic()">🔇 MIC OFF</button>
+        <button id="hud-voice-spk-btn" class="hud-mini-pill" onclick="StrikeNetVoice.toggleSpeaker()">🔊 SPK ON</button>
+        <button id="hud-voice-ptt-btn" class="hud-mini-pill">🎙️ PTT</button>
+      </div>
+    </div>
+
+    <div id="hud-kill-feed"></div>
+
+    <!-- Dual Virtual Sticks & Combat Controls -->
+    <div id="hud-move-stick" class="hud-stick-zone hud-draggable">
+      <div id="hud-move-knob" class="hud-stick-knob"></div>
+    </div>
+
+    <div id="hud-aim-stick" class="hud-stick-zone hud-draggable">
+      <div id="hud-aim-knob" class="hud-stick-knob"></div>
+    </div>
+
+    <button id="hud-jetpack-btn" class="hud-action-btn hud-draggable">🚀<span>JET</span></button>
+    <button id="hud-jump-btn" class="hud-action-btn small hud-draggable">⬆<span>JUMP</span></button>
+    <button id="hud-grenade-btn" class="hud-action-btn small hud-draggable">💣<span id="hud-grenade-count">3</span></button>
+    <button id="hud-reload-btn" class="hud-action-btn small hud-draggable">🔄<span>RLD</span></button>
+    <button id="hud-swap-btn" class="hud-action-btn small hud-draggable">⇄<span>SWAP</span></button>
+    <button id="hud-melee-btn" class="hud-action-btn small hud-draggable">🔪<span>MELEE</span></button>
+    <button id="hud-scope-btn" class="hud-action-btn small hud-draggable">🔭<span id="hud-scope-label">2.0x</span></button>
+    <button id="hud-equip-btn" class="hud-equip-btn hud-draggable">🤚 <span id="hud-equip-label">EQUIP GUN</span></button>
+  </div>
+
+  <!-- ═══ HUD EDITOR TOOLBAR ═══ -->
+  <div id="hud-editor-toolbar">
+    <span style="font-size:11px;font-weight:800;color:#38BDF8;">Drag Controls</span>
+    <button class="btn-secondary" onclick="StrikeHudEditor.applyPreset('RIGHT')">Right</button>
+    <button class="btn-secondary" onclick="StrikeHudEditor.applyPreset('LEFT')">Left</button>
+    <button class="btn-secondary" onclick="StrikeHudEditor.applyPreset('CLAW')">4-Finger Claw</button>
+    <button class="btn-primary" style="padding:5px 12px;" onclick="StrikeHudEditor.setEditing(false)">✓ Done</button>
+  </div>
+
+  <!-- ═══ PAUSE MODAL ═══ -->
+  <div id="pause-modal" class="strike-modal-backdrop">
+    <div class="strike-modal-card">
+      <div style="font-size:18px;font-weight:900;color:#38BDF8;">⏸ MATCH PAUSED</div>
+      <button class="btn-primary" onclick="StrikeGameEngine.pauseMatch(false)">▶ Resume Combat</button>
+      <button class="btn-secondary" onclick="StrikeHudEditor.setEditing(true)">🎛️ Customize HUD Layout</button>
+      <button class="btn-secondary" onclick="StrikeHudEditor.applyPreset('CLAW')">⚡ Apply 4-Finger Claw HUD</button>
+      <button class="btn-accent" onclick="StrikeGameEngine.returnToLobby()">🏠 Return to Lobby</button>
+    </div>
+  </div>
+
+  <!-- ═══ MATCH RESULTS MODAL ═══ -->
+  <div id="results-modal" class="strike-modal-backdrop">
+    <div class="strike-modal-card">
+      <div id="results-title" style="font-size:18px;font-weight:900;">🏆 MATCH COMPLETE</div>
+      <table class="scoreboard-table">
+        <thead>
+          <tr><th>Rank</th><th>Soldier</th><th>K</th><th>D</th><th>Score</th></tr>
+        </thead>
+        <tbody id="results-scoreboard-rows"></tbody>
+      </table>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" style="flex:1;" onclick="StrikeGameEngine.startMatch()">🔄 Play Again</button>
+        <button class="btn-secondary" style="flex:1;" onclick="StrikeGameEngine.returnToLobby()">🏠 Lobby</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/strike_audio.js"></script>
+  <script src="js/strike_weapons.js"></script>
+  <script src="js/strike_maps.js"></script>
+  <script src="js/strike_assets.js"></script>
+  <script src="js/strike_hud_editor.js"></script>
+  <script src="js/strike_game.js"></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', function () {
+      setTimeout(function () {
+        if (window.StrikeGameEngine && window.StrikeGameEngine.init) {
+          window.StrikeGameEngine.init(window.__strikeBootConfig || {});
+        }
+      }, 60);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Apex Fury 3D — 6-Player Highway Combat Racing</title>
+  <link rel="stylesheet" href="css/racing.css" />
+  <script src="https://appassets.androidplatform.net/assets/warland/js/three.min.js"></script>
+  <script src="https://appassets.androidplatform.net/assets/warland/js/GLTFLoader.js"></script>
+  <script async src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"></script>
+</head>
+<body>
+  <!-- 3D WebGL Highway & Garage Showroom Canvas -->
+  <canvas id="race-webgl-canvas"></canvas>
+
+  <!-- 1. PIT GARAGE & 3D VEHICLE SHOWROOM LOBBY -->
+  <div id="garage-lobby">
+    <div class="garage-topbar">
+      <div class="brand-wrap">
+        <span class="brand-chip">6P MAX • 3D COMBAT RACE</span>
+        <h1>APEX FURY 3D</h1>
+      </div>
+
+      <div class="topbar-pills">
+        <button class="pill-btn pill-gold" onclick="CarRacingEngine.requestNameChange();">
+          🏷️ <span id="lobby-player-name">Racer</span> ✏️
+        </button>
+        <span id="lobby-coins-label" class="pill-btn pill-gold">🪙 0</span>
+        <button class="pill-btn pill-bt" onclick="if(window.AndroidRacing) window.AndroidRacing.openBluetoothSheet();">
+          📶 Bluetooth 6P
+        </button>
+        <button class="pill-btn pill-online" onclick="if(window.AndroidRacing) window.AndroidRacing.openOnlineRoomSheet();">
+          🌐 Online 6P
+        </button>
+        <button class="pill-btn pill-gold" onclick="if(window.AndroidRacing) window.AndroidRacing.openTournamentSheet();">
+          🏆 Tournament
+        </button>
+        <button class="pill-btn" onclick="RacingBridge.toggleVoice();">
+          🎙️ Voice
+        </button>
+        <button class="pill-btn pill-exit" onclick="if(window.AndroidRacing) window.AndroidRacing.exitToArena();">
+          ✕ Exit
+        </button>
+      </div>
+    </div>
+
+    <div class="garage-main">
+      <!-- Left Panel: Affordable Car/Truck Showroom, Guns & Rocket Launchers -->
+      <div class="garage-card showroom-card">
+        <div class="card-title">
+          <span>🏎️ Garage Dealership (Low Prices)</span>
+          <button class="pill-btn pill-gold pill-xs" onclick="CarRacingEngine.openShop();">🛒 Full Shop</button>
+        </div>
+
+        <div class="garage-tabs">
+          <button id="gtab-cars" class="garage-tab active" onclick="CarRacingEngine.setGarageTab('CARS', this);">🚗 Cars &amp; Trucks (13)</button>
+          <button id="gtab-guns" class="garage-tab" onclick="CarRacingEngine.setGarageTab('GUNS', this);">🔫 Guns</button>
+          <button id="gtab-launchers" class="garage-tab" onclick="CarRacingEngine.setGarageTab('LAUNCHERS', this);">🚀 Launchers</button>
+        </div>
+
+        <div id="garage-catalog-list" class="garage-catalog-list"></div>
+      </div>
+
+      <!-- Center Transparent Stage: Live 3D Rotating Vehicle + Weapon Mod Preview Controls -->
+      <div class="garage-stage-col">
+        <div class="stage-badge-top">
+          <span id="stage-vehicle-title" class="stage-title-text">Interceptor GT</span>
+          <span id="stage-vehicle-stats" class="stage-stats-text">286 KM/H • 1520 KG</span>
+        </div>
+
+        <div class="stage-preview-controls">
+          <button id="btn-preview-gun" class="stage-mod-btn" onclick="CarRacingEngine.toggleGarageWeaponPreview('GUN');">
+            🔫 Deploy Gun Mod
+          </button>
+          <button id="btn-preview-launcher" class="stage-mod-btn" onclick="CarRacingEngine.toggleGarageWeaponPreview('LAUNCHER');">
+            🚀 Deploy Launcher Mod
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Panel: Loadout, Hull Durability, Track Distance & Race Launch -->
+      <div class="garage-card setup-card">
+        <div class="card-title">
+          <span>🛣️ Loadout &amp; Map Setup</span>
+          <span style="color:#38bdf8;">4 LIVE CAMS</span>
+        </div>
+
+        <div class="loadout-grid">
+          <div class="loadout-slot">
+            <span class="slot-k">Vehicle</span>
+            <span id="slot-car-body" class="slot-v">Interceptor GT</span>
+          </div>
+          <div class="loadout-slot">
+            <span class="slot-k">Mounted Gun</span>
+            <span id="slot-car-gun" class="slot-v">Tactical MG</span>
+          </div>
+          <div class="loadout-slot">
+            <span class="slot-k">Launcher</span>
+            <span id="slot-car-launcher" class="slot-v">Tactical Pod</span>
+          </div>
+        </div>
+
+        <div class="hp-panel">
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;">
+              <span>🔧 Hull Durability</span>
+              <span id="slot-hp-text" style="color:#4ade80;">100% HP</span>
+            </div>
+            <div class="hp-bar-outer">
+              <div id="lobby-hp-fill" class="hp-bar-inner" style="width:100%;"></div>
+            </div>
+          </div>
+          <button id="lobby-repair-btn" class="btn-repair-now" style="display:none;" onclick="CarRacingEngine.requestRepair();">
+            🔧 Repair
+          </button>
+        </div>
+
+        <div>
+          <div class="slot-k" style="margin-bottom:4px;">Combined Grand Tour Route (All Biomes)</div>
+          <div class="combined-route-strip" aria-label="Combined Track Biomes">
+            <span class="route-leg">🏙️ Highway</span>
+            <span class="route-arrow">→</span>
+            <span class="route-leg">🏜️ Off-Road</span>
+            <span class="route-arrow">→</span>
+            <span class="route-leg">🏔️ 3D Pahar</span>
+            <span class="route-arrow">→</span>
+            <span class="route-leg">🌅 Canyon</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="slot-k" style="margin-bottom:4px;">Select Track Distance</div>
+          <div class="selector-row">
+            <button class="sel-chip dist-chip active" onclick="CarRacingEngine.selectDistance(2, this);">2 KM</button>
+            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(5, this);">5 KM</button>
+            <button class="sel-chip dist-chip" onclick="CarRacingEngine.selectDistance(10, this);">10 KM</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="slot-k" style="margin-bottom:4px;">Rival AI Difficulty (6-Racer Pack)</div>
+          <div class="selector-row">
+            <button class="sel-chip diff-chip active" onclick="CarRacingEngine.selectDifficulty(45, this);">Casual</button>
+            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(65, this);">Pro</button>
+            <button class="sel-chip diff-chip" onclick="CarRacingEngine.selectDifficulty(90, this);">Legend</button>
+          </div>
+        </div>
+
+        <div class="ctrl-settings" id="ctrl-settings">
+          <div class="slot-k" style="margin-bottom:4px;">🎮 Steering Control</div>
+          <div class="selector-row">
+            <button id="cs-mode-buttons" class="sel-chip" onclick="CarRacingEngine.setSteeringMode('BUTTONS');">◀ ▶ Buttons</button>
+            <button id="cs-mode-tilt" class="sel-chip" onclick="CarRacingEngine.setSteeringMode('TILT');">📱 Tilt Phone</button>
+          </div>
+          <div id="cs-tilt-opts" class="cs-tilt-opts">
+            <label class="cs-row">
+              <span>Tilt sensitivity</span>
+              <input id="cs-sens" type="range" min="1" max="10" step="1" value="5" oninput="CarRacingEngine.setTiltSensitivity(this.value);" />
+              <span id="cs-sens-val" class="cs-val">5</span>
+            </label>
+            <div class="cs-row">
+              <button class="sel-chip" onclick="CarRacingEngine.calibrateTilt();">⟲ Set Center</button>
+              <button id="cs-invert" class="sel-chip" onclick="CarRacingEngine.toggleTiltInvert();">⇄ Invert: Off</button>
+              <span id="cs-tilt-live" class="cs-live"><i id="cs-tilt-dot"></i></span>
+            </div>
+            <div class="cs-hint">Hold the phone like a steering wheel. ◀ ▶ buttons still work in Tilt mode.</div>
+          </div>
+        </div>
+
+        <div class="launch-row">
+          <button class="btn-race-primary" onclick="CarRacingEngine.startRace('AI');">
+            🏁 START 3D RACE
+          </button>
+          <button class="btn-race-secondary" onclick="if(window.AndroidRacing) window.AndroidRacing.openBluetoothSheet();">
+            📶 6P BT
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. IN-RACE 3D COMBAT HUD -->
+  <div id="race-hud">
+    <!-- Full-screen Non-blocking Visual Overlays -->
+    <div id="nitro-speed-overlay" aria-hidden="true"></div>
+    <canvas id="nitro-hud-particles" aria-hidden="true"></canvas>
+    <div id="critical-damage-overlay" aria-hidden="true">
+      <div class="crit-warning-pill">⚠️ CRITICAL DAMAGE — REPAIR SOON!</div>
+    </div>
+
+    <div class="hud-top">
+      <div class="hud-cluster">
+        <div class="hud-stat-box">
+          <div class="hud-stat-lbl">RANK</div>
+          <div id="hud-rank" class="hud-stat-val gold">1/6</div>
+        </div>
+        <div class="hud-stat-box">
+          <div class="hud-stat-lbl">DISTANCE</div>
+          <div id="hud-dist" class="hud-stat-val">0.00/2 KM</div>
+        </div>
+        <div class="hud-stat-box">
+          <div class="hud-stat-lbl">SPEED • GEAR</div>
+          <div class="hud-speed-row">
+            <span id="hud-speed" class="hud-stat-val cyan">0 KM/H</span>
+            <span id="hud-gear" class="hud-gear-pill">G1</span>
+          </div>
+        </div>
+        <div class="hud-stat-box">
+          <div class="hud-stat-lbl">ZONE</div>
+          <div id="hud-zone" class="hud-stat-val" style="font-size:12px;">HIGHWAY</div>
+        </div>
+        <div id="hud-hp-box" class="hud-stat-box">
+          <div class="hud-stat-lbl">CAR HP</div>
+          <div id="hud-hp" class="hud-stat-val green">100%</div>
+        </div>
+        <div class="hud-stat-box">
+          <div class="hud-stat-lbl">NITRO</div>
+          <div id="hud-nitro" class="hud-stat-val cyan">100%</div>
+        </div>
+      </div>
+
+      <!-- Compact 6P Live Track Progress Bar -->
+      <div class="hud-track-progress" title="6-Racer Track Progress">
+        <div class="track-line">
+          <div id="track-fill" class="track-fill"></div>
+          <div id="track-dots" class="track-dots"></div>
+          <span class="track-flag">🏁</span>
+        </div>
+      </div>
+
+      <div class="hud-cluster">
+        <button id="hud-cam-btn" class="hud-btn-sm hud-btn-cam" onclick="CarRacingEngine.cycleCamera();">
+          📷 CHASE
+        </button>
+        <button id="hud-voice-btn" class="hud-btn-sm hud-btn-voice" onclick="RacingBridge.toggleVoice();">
+          🎙️ Voice
+        </button>
+        <button class="hud-btn-sm" onclick="CarRacingEngine.returnToGarage();">
+          🏁 Pit
+        </button>
+      </div>
+    </div>
+
+    <!-- Real-time Curved Highway Track Minimap (Player vs 5 Session Racers) -->
+    <div id="race-minimap-wrap" aria-label="Live Highway Track Minimap">
+      <div class="minimap-hdr">
+        <span>TRACK RADAR</span>
+        <span id="minimap-dist-tag">6P</span>
+      </div>
+      <canvas id="race-minimap-canvas" width="128" height="122"></canvas>
+    </div>
+
+    <!-- High-Speed Drift Status Pill -->
+    <div id="hud-drift-pill" class="drift-pill" aria-hidden="true">🔥 DRIFTING</div>
+
+    <div class="hud-bottom">
+      <!-- Left: Steer Left / Right Buttons + Steering Mode Selector -->
+      <div class="steer-pad">
+        <button id="btn-steer-left" class="ctrl-btn">
+          ◀
+          <span class="ctrl-lbl">LEFT</span>
+        </button>
+        <button id="btn-steer-right" class="ctrl-btn">
+          ▶
+          <span class="ctrl-lbl">RIGHT</span>
+        </button>
+        <button id="btn-steering-mode" class="ctrl-btn btn-mode-toggle" title="Toggle Steering Mode: Buttons or Tilt" onclick="CarRacingEngine.toggleSteeringMode();">
+          🎮
+          <span id="lbl-steering-mode" class="ctrl-lbl">BTNS</span>
+        </button>
+        <button id="btn-tilt-center" class="ctrl-btn btn-mode-toggle btn-tilt-center" title="Re-center tilt" onclick="CarRacingEngine.calibrateTilt();">
+          ⟲
+          <span class="ctrl-lbl">CENTER</span>
+        </button>
+        <div id="hud-tilt-meter" class="hud-tilt-meter" aria-hidden="true"><i id="hud-tilt-needle"></i></div>
+      </div>
+
+      <!-- Right: Auto-Gas active + Fire Gun / Rocket / Nitro / Brake -->
+      <div class="combat-pad">
+        <button id="btn-fire-gun" class="ctrl-btn btn-fire-gun has-cooldown-ring">
+          <svg class="cooldown-ring-svg" viewBox="0 0 68 68" aria-hidden="true">
+            <circle class="cooldown-ring-track" cx="34" cy="34" r="29"></circle>
+            <circle id="gun-cooldown-ring" class="cooldown-ring-progress" cx="34" cy="34" r="29"></circle>
+          </svg>
+          <span class="ctrl-icon">🔫</span>
+          <span class="ctrl-lbl">GUN</span>
+          <span id="gun-cooldown-text" class="cooldown-time-badge" aria-hidden="true"></span>
+        </button>
+        <button id="btn-fire-rocket" class="ctrl-btn btn-fire-rocket has-cooldown-ring">
+          <svg class="cooldown-ring-svg" viewBox="0 0 68 68" aria-hidden="true">
+            <circle class="cooldown-ring-track" cx="34" cy="34" r="29"></circle>
+            <circle id="launcher-cooldown-ring" class="cooldown-ring-progress" cx="34" cy="34" r="29"></circle>
+          </svg>
+          <span class="ctrl-icon">🚀</span>
+          <span class="ctrl-lbl">LAUNCHER</span>
+          <span id="launcher-cooldown-text" class="cooldown-time-badge" aria-hidden="true"></span>
+        </button>
+        <button id="btn-brake" class="ctrl-btn btn-brake">
+          🛑
+          <span class="ctrl-lbl">BRAKE</span>
+        </button>
+        <button id="btn-nitro" class="ctrl-btn btn-nitro">
+          🔥
+          <span class="ctrl-lbl">NITRO</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. COUNTDOWN & LIVE COMBAT TOASTS -->
+  <div id="race-center-banner">
+    <div id="race-countdown" class="countdown-big"></div>
+    <div id="race-event-toast" class="event-toast" style="display:none;"></div>
+  </div>
+
+  <!-- 4. POST-RACE STANDINGS & REPAIR MODAL -->
+  <div id="race-result-modal">
+    <div class="result-card">
+      <h2 id="res-title" style="color:#fde68a;font-weight:900;">🏁 RACE FINISHED</h2>
+      <p id="res-sub" style="font-size:12px;color:#cbd5e1;"></p>
+      <div id="res-standings" class="standings-list"></div>
+      <div class="launch-row" style="margin-top:6px;">
+        <button id="res-repair-btn" class="btn-repair-now" style="display:none;" onclick="CarRacingEngine.requestRepair();">
+          🔧 Repair Car
+        </button>
+        <button class="btn-race-primary" onclick="CarRacingEngine.returnToGarage();">
+          🏎️ PIT GARAGE
+        </button>
+        <button class="btn-race-secondary" onclick="if(window.AndroidRacing) window.AndroidRacing.exitToArena();">
+          EXIT HUB
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/racing_audio.js"></script>
+  <script src="js/racing_bridge.js"></script>
+  <script src="js/nitro_particles.js"></script>
+  <script src="js/racing_engine.js"></script>
+  <script>
+    // Stand-alone / browser fallback: the Android host normally boots the engine after page load.
+    setTimeout(function () {
+      if (!window.__racingBooted && !window.AndroidRacing && window.CarRacingEngine) {
+        window.CarRacingEngine.init({ playerId: 'local', playerName: 'Racer', mode: 'SOLO', botAccuracy: 70, soundOn: true, gameCoins: 250 });
+      }
+    }, 1200);
+  </script>
+</body>
+</html>

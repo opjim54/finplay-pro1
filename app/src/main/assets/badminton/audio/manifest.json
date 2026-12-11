@@ -1,0 +1,4 @@
+{
+  "_comment": "Optional licensed recordings. Put <name>.ogg files in this folder and list their names here; anything not listed is synthesised at runtime. Valid names: hit_light, hit_normal, hit_smash, hit_net_shot, whoosh, net_touch, land, squeak, step, crowd_loop, applause, cheer, whistle, ui_click, ui_confirm, reward",
+  "files": []
+}

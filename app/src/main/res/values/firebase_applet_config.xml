@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-fynplayp-8cbc6685-5410-492e-abe9-0ac09bdfd9e6</string>
+    <string name="recaptcha_site_key" translatable="false">6LeBbkAuAAAAAMvqKsjYJRlQODz87J6Y-bC9sSot</string>
+</resources>

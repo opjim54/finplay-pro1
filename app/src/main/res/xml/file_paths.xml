@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="exports" path="exports/" />
+    <files-path name="backups" path="backups/" />
+    <files-path name="receipts" path="receipts/" />
+    <files-path name="alert_sounds" path="alert_sounds/" />
+    <files-path name="app_updates" path="app_updates/" />
+</paths>

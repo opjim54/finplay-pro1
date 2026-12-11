@@ -1,0 +1,62 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Luxury Emerald Background Circle -->
+    <path android:pathData="M54,4 A50,50 0 1,1 53.99,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="48"
+                android:gradientRadius="52"
+                android:type="radial">
+                <item android:color="#FF10B981" android:offset="0.0" />
+                <item android:color="#FF047857" android:offset="0.65" />
+                <item android:color="#FF022C22" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Gold Outer Ring -->
+    <path
+        android:pathData="M54,6 A48,48 0 1,1 53.99,6 Z"
+        android:strokeColor="#FFF5C451"
+        android:strokeWidth="3.2" />
+
+    <!-- Glossy 8-Ball Shadow -->
+    <path android:fillColor="#55000000" android:pathData="M57,59 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0" />
+
+    <!-- Glossy Obsidian 8-Ball -->
+    <path android:pathData="M54,54 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="43"
+                android:centerY="42"
+                android:gradientRadius="38"
+                android:type="radial">
+                <item android:color="#FF475569" android:offset="0.0" />
+                <item android:color="#FF0F172A" android:offset="0.55" />
+                <item android:color="#FF020617" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- White Number Badge -->
+    <path android:fillColor="#FFF8FAFC" android:pathData="M54,54 m-14.5,0 a14.5,14.5 0 1,0 29,0 a14.5,14.5 0 1,0 -29,0" />
+
+    <!-- Bold 8 Glyph -->
+    <path
+        android:pathData="M54,48.5 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0"
+        android:strokeColor="#FF0F172A"
+        android:strokeWidth="3.2" />
+    <path
+        android:pathData="M54,59 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0"
+        android:strokeColor="#FF0F172A"
+        android:strokeWidth="3.4" />
+
+    <!-- Top-Left Specular Shine -->
+    <path android:fillColor="#66FFFFFF" android:pathData="M41,38 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+</vector>

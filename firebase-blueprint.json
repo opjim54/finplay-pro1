@@ -1,0 +1,854 @@
+{
+  "entities": {
+    "CloudBackupVault": {
+      "title": "CloudBackupVault",
+      "description": "Serialized full finance database backup snapshot stored per authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the backup owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Connected Gmail address of the backup owner."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized FullBackupSnapshot JSON payload."
+        },
+        "exportedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the snapshot was exported."
+        },
+        "accountCount": {
+          "type": "integer",
+          "description": "Number of financial accounts in the backup."
+        },
+        "transactionCount": {
+          "type": "integer",
+          "description": "Number of ledger transactions in the backup."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Backup schema version number."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the backup record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the backup record was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "payloadJson",
+        "exportedAt",
+        "accountCount",
+        "transactionCount",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DualWalletSummary": {
+      "title": "DualWalletSummary",
+      "description": "Cloud mirror of a user's FinPlay Pro Tournament Wallet, Game Wallet, and equipped Armory items.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the wallet owner."
+        },
+        "tournamentBalance": {
+          "type": "number",
+          "description": "Tournament Wallet balance (deposits, match entries)."
+        },
+        "winningBalance": {
+          "type": "number",
+          "description": "Withdrawable Winning Coins balance earned from tournament victories."
+        },
+        "gameBalance": {
+          "type": "number",
+          "description": "Game Wallet coin balance (one-way transfer & 100% tournament loss cashback)."
+        },
+        "equippedBoardSkinId": {
+          "type": "string",
+          "description": "Currently equipped Armory board skin ID."
+        },
+        "equippedAvatarId": {
+          "type": "string",
+          "description": "Currently equipped Armory avatar ID."
+        },
+        "ownedItemsCsv": {
+          "type": "string",
+          "description": "Comma-separated list of owned Armory skin/avatar IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when wallet summary was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when wallet summary was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "tournamentBalance",
+        "gameBalance",
+        "equippedBoardSkinId",
+        "equippedAvatarId",
+        "ownedItemsCsv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletRequestDoc": {
+      "title": "WalletRequestDoc",
+      "description": "Manual bKash, Nagad, or Rocket deposit/withdrawal request awaiting Admin review.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the requesting user."
+        },
+        "requestType": {
+          "type": "string",
+          "enum": ["DEPOSIT", "WITHDRAW"],
+          "description": "Type of wallet request."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["BKASH", "NAGAD", "ROCKET", "BINANCE"],
+          "description": "Payment channel (bKash, Nagad, Rocket, or Binance Pay/TRC20)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Requested amount."
+        },
+        "accountNumber": {
+          "type": "string",
+          "description": "Sender/receiver mobile number, Binance Pay ID, or USDT TRC20 address."
+        },
+        "transactionId": {
+          "type": "string",
+          "description": "Mobile banking TrxID for deposit verification."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "PAID", "REJECTED"],
+          "description": "Approval lifecycle state."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note left by Admin upon approval/rejection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when request was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when request was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "requestType",
+        "channel",
+        "amount",
+        "accountNumber",
+        "transactionId",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MultiplayerRoomDoc": {
+      "title": "MultiplayerRoomDoc",
+      "description": "Real-time online multiplayer game room supporting 6-digit Room Code invites and Public Quick Match.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase alphanumeric room code (matches document ID)."
+        },
+        "gameType": {
+          "type": "string",
+          "enum": ["LUDO", "CHESS", "SHOLO_GUTI", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND", "CONNECT_FOUR", "BALL_POOL", "STRIKE_ARENA", "CAR_RACING"],
+          "description": "Game type hosted in this room."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the host player (Player 1)."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name and avatar crest of the host."
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the joining guest player (Player 2), empty while waiting."
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Display name and avatar crest of the guest player."
+        },
+        "memberUids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Array of participant UIDs capped per game (WAR_LAND: 20, STRIKE_ARENA/CAR_RACING: 6, LUDO: 5, SNAKES_LADDERS/FRUIT_SLASH: 4, 1v1 games: 2)."
+        },
+        "publicRoom": {
+          "type": "boolean",
+          "description": "True if discoverable via Quick Match; false for private Room Code invites."
+        },
+        "entryFee": {
+          "type": "number",
+          "description": "Optional Tournament entry tier for this match (0 for free)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "PLAYING", "FINISHED", "CANCELLED"],
+          "description": "Room lifecycle state."
+        },
+        "turnUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player whose turn is active."
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Winning player UID, 'DRAW', or empty string while ongoing."
+        },
+        "statePayload": {
+          "type": "string",
+          "description": "Serialized JSON snapshot of the board game state."
+        },
+        "moveCount": {
+          "type": "integer",
+          "description": "Monotonically increasing move counter."
+        },
+        "lastMoveSummary": {
+          "type": "string",
+          "description": "Human-readable summary of the last move."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when room was last updated."
+        }
+      },
+      "required": [
+        "roomCode",
+        "gameType",
+        "hostUid",
+        "hostName",
+        "guestUid",
+        "guestName",
+        "memberUids",
+        "publicRoom",
+        "entryFee",
+        "status",
+        "turnUid",
+        "winnerUid",
+        "statePayload",
+        "moveCount",
+        "lastMoveSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletLedgerDoc": {
+      "title": "WalletLedgerDoc",
+      "description": "Real-time Firestore-synced Tournament, Winning, and Game Wallet transaction history entry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the wallet owner."
+        },
+        "walletBucket": {
+          "type": "string",
+          "enum": ["TOURNAMENT", "WINNING", "GAME"],
+          "description": "Wallet bucket affected by this ledger transaction."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Ledger event kind (e.g. DEPOSIT_APPROVED, TOURNAMENT_ENTRY, TOURNAMENT_WIN_PRIZE)."
+        },
+        "amountDelta": {
+          "type": "number",
+          "description": "Signed amount change (+ credit, - debit)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Human-readable transaction note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ledger entry was recorded."
+        }
+      },
+      "required": [
+        "userId",
+        "walletBucket",
+        "kind",
+        "amountDelta",
+        "note",
+        "createdAt"
+      ]
+    },
+    "BroadcastDoc": {
+      "title": "BroadcastDoc",
+      "description": "Real-time Admin broadcast announcement and Free Fire room alert delivered to all signed-in users.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Broadcast headline."
+        },
+        "message": {
+          "type": "string",
+          "description": "Broadcast body message."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["INFO", "TOURNAMENT", "PROMO", "URGENT"],
+          "description": "Notification priority tag."
+        },
+        "senderEmail": {
+          "type": "string",
+          "description": "Verified Admin email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the broadcast was published."
+        }
+      },
+      "required": [
+        "title",
+        "message",
+        "priority",
+        "senderEmail",
+        "createdAt"
+      ]
+    },
+    "TournamentDoc": {
+      "title": "Tournament",
+      "description": "Canonical Firestore 'tournaments' collection data model storing title, entry fee, prize pool, player UIDs, scheduled start timestamp, game type (e.g. Ludo, Free Fire), and Arena Hub metadata.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Tournament headline title."
+        },
+        "gameType": {
+          "type": "string",
+          "enum": ["FREE_FIRE", "LUDO", "CHESS", "SHOLO_GUTI", "PUBG", "EFOOTBALL", "ESPORTS", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND"],
+          "description": "Primary game type hosted by this tournament (e.g. LUDO, FREE_FIRE)."
+        },
+        "entryFee": {
+          "type": "number",
+          "description": "Entry fee in Tournament Coins."
+        },
+        "prizePool": {
+          "type": "number",
+          "description": "Total prize pool in Winning Coins."
+        },
+        "playerUids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ordered list of registered player Firebase Auth UIDs."
+        },
+        "startTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Native Firestore Timestamp when the tournament is scheduled to start."
+        },
+        "maxSlots": {
+          "type": "integer",
+          "description": "Maximum number of participant slots."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["UPCOMING", "LIVE", "COMPLETED"],
+          "description": "Tournament lifecycle status."
+        },
+        "gameCategory": {
+          "type": "string",
+          "enum": ["FREE_FIRE", "LUDO", "CHESS", "SHOLO_GUTI", "PUBG", "EFOOTBALL", "ESPORTS", "CARROM", "SNAKES_LADDERS", "FRUIT_SLASH", "WAR_LAND"],
+          "description": "Mirrored game category label for Hub filtering compatibility."
+        },
+        "modeLabel": {
+          "type": "string",
+          "description": "Match mode label (e.g., SQUAD, SOLO, 5P LUDO, BLITZ)."
+        },
+        "mapName": {
+          "type": "string",
+          "description": "Map or arena theme name."
+        },
+        "bannerKey": {
+          "type": "string",
+          "description": "Hero banner asset key."
+        },
+        "perKillReward": {
+          "type": "number",
+          "description": "Per-kill bonus reward."
+        },
+        "prizeRanksJson": {
+          "type": "string",
+          "description": "JSON encoded list of multi-rank prizes."
+        },
+        "joinedCount": {
+          "type": "integer",
+          "description": "Current number of joined participants (synced with playerUids.size)."
+        },
+        "startTimeLabel": {
+          "type": "string",
+          "description": "Formatted display label of scheduled match start."
+        },
+        "matchStartTimeMillis": {
+          "type": "integer",
+          "description": "UTC epoch milliseconds synchronized with startTime Timestamp."
+        },
+        "preMatchAlertMinutes": {
+          "type": "integer",
+          "description": "Minutes before start when pre-match room alert activates."
+        },
+        "roomAlertSent": {
+          "type": "boolean",
+          "description": "True after Admin dispatches the Room ID & Password alert."
+        },
+        "versionLabel": {
+          "type": "string",
+          "description": "Eligibility or platform label."
+        },
+        "rulesNotice": {
+          "type": "string",
+          "description": "Anti-cheat and tournament rules notice."
+        },
+        "adminCommissionPercent": {
+          "type": "number",
+          "description": "Admin commission percentage."
+        },
+        "roomIdCode": {
+          "type": "string",
+          "description": "Custom room ID or match lobby code."
+        },
+        "roomPassword": {
+          "type": "string",
+          "description": "Custom room password."
+        },
+        "winnerName": {
+          "type": "string",
+          "description": "Declared champion display name."
+        },
+        "localRoomId": {
+          "type": "integer",
+          "description": "Optional Room database ID bridge for local mirror deduplication."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when tournament was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when tournament was last updated."
+        }
+      },
+      "required": [
+        "title",
+        "gameType",
+        "entryFee",
+        "prizePool",
+        "playerUids",
+        "startTime",
+        "maxSlots",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TournamentEntryDoc": {
+      "title": "TournamentEntryDoc",
+      "description": "Deterministic per-user participant registration inside a Firestore tournament's live roster.",
+      "type": "object",
+      "properties": {
+        "tournamentId": {
+          "type": "string",
+          "description": "Parent tournament document ID."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the registered player."
+        },
+        "usernameSnapshot": {
+          "type": "string",
+          "description": "Public FinPlay username snapshot."
+        },
+        "inGameName": {
+          "type": "string",
+          "description": "Player's in-game display name (IGN)."
+        },
+        "inGameUid": {
+          "type": "string",
+          "description": "Player's in-game UID or tag."
+        },
+        "entryFeePaid": {
+          "type": "number",
+          "description": "Entry fee paid upon registration."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player joined."
+        }
+      },
+      "required": [
+        "tournamentId",
+        "userId",
+        "usernameSnapshot",
+        "inGameName",
+        "inGameUid",
+        "entryFeePaid",
+        "joinedAt"
+      ]
+    },
+    "TournamentLeaderboardEntry": {
+      "title": "TournamentLeaderboardEntry",
+      "description": "Real-time ranked tournament player stats queried by matchPoints descending (Top 10 leaderboard).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the ranked player (matches document ID)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player display name shown on the Tournament Leaderboard."
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Equipped FinPlay avatar identifier."
+        },
+        "matchPoints": {
+          "type": "integer",
+          "description": "Cumulative competitive match points used for Top 10 ranking."
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Total ranked/tournament matches played."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total match victories recorded."
+        },
+        "totalCoinsEarned": {
+          "type": "number",
+          "description": "Total coins earned across competitive matches."
+        },
+        "favoriteGame": {
+          "type": "string",
+          "description": "Most recently played or signature game type (e.g., WAR_LAND, LUDO, FREE_FIRE)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when leaderboard profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest points update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "avatarId",
+        "matchPoints",
+        "matchesPlayed",
+        "wins",
+        "totalCoinsEarned",
+        "favoriteGame",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Real-time Firestore-synced user profile root document enforcing per-profile workspace segregation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the profile owner." },
+        "profileId": { "type": "integer", "description": "Stable numeric profile identifier matching docId 'p_{profileId}'." },
+        "name": { "type": "string", "description": "Display name of the profile." },
+        "iconKey": { "type": "string", "description": "Icon identifier for the profile." },
+        "colorHex": { "type": "integer", "description": "ARGB color value for the profile accent." },
+        "description": { "type": "string", "description": "Optional profile description." },
+        "isDefault": { "type": "boolean", "description": "Whether this is the default primary profile." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "name", "iconKey", "colorHex", "description", "isDefault", "createdAt", "updatedAt"]
+    },
+    "ProfileNoteDoc": {
+      "title": "ProfileNoteDoc",
+      "description": "Real-time Firestore-synced note strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "noteId": { "type": "integer" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "isPinned": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "isTrashed": { "type": "boolean" },
+        "tagsCsv": { "type": "string" },
+        "checklistJson": { "type": "string" },
+        "reminderAt": { "type": "integer" },
+        "noteFormat": { "type": "string" },
+        "blocksJson": { "type": "string" },
+        "attachmentsJson": { "type": "string" },
+        "urlLink": { "type": "string" },
+        "isFavorite": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "versionCount": { "type": "integer" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "noteId", "title", "content", "colorHex", "isPinned", "isArchived", "isTrashed", "tagsCsv", "checklistJson", "noteFormat", "blocksJson", "attachmentsJson", "urlLink", "isFavorite", "isLocked", "versionCount", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ProfileTaskListDoc": {
+      "title": "ProfileTaskListDoc",
+      "description": "Real-time Firestore-synced task list strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "listId": { "type": "integer" },
+        "name": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "isSystemDefault": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "listId", "name", "colorHex", "isSystemDefault", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ProfileTaskItemDoc": {
+      "title": "ProfileTaskItemDoc",
+      "description": "Real-time Firestore-synced task item strictly segregated under its owning profile subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "integer" },
+        "taskId": { "type": "integer" },
+        "listId": { "type": "integer" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "categoryLabel": { "type": "string" },
+        "dueAt": { "type": "integer" },
+        "reminderAt": { "type": "integer" },
+        "repeatRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM"] },
+        "subtasksJson": { "type": "string" },
+        "isCompleted": { "type": "boolean" },
+        "completedAt": { "type": "integer" },
+        "isStarred": { "type": "boolean" },
+        "manualOrder": { "type": "integer" },
+        "repeatInterval": { "type": "integer" },
+        "repeatUnit": { "type": "string" },
+        "repeatUntilAt": { "type": "integer" },
+        "repeatRemainingCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "taskId", "listId", "title", "description", "priority", "categoryLabel", "repeatRule", "subtasksJson", "isCompleted", "isStarred", "manualOrder", "repeatInterval", "repeatUnit", "createdAt", "updatedAt"]
+    },
+    "GlobalUpdateConfigDoc": {
+      "title": "GlobalUpdateConfigDoc",
+      "description": "Central Admin-managed In-App Update URL configuration fetched globally by every FinPlay Pro client on app launch.",
+      "type": "object",
+      "properties": {
+        "apkDownloadUrl": { "type": "string", "description": "Authoritative HTTPS APK download URL (default: https://jtblion.top/app/app.apk)." },
+        "versionCheckUrl": { "type": "string", "description": "Authoritative HTTPS version.json check URL (default: https://jtblion.top/app/version.json)." },
+        "updatedByEmail": { "type": "string", "description": "Email of the verified Admin who last published this configuration." },
+        "updatedByUid": { "type": "string", "description": "Firebase Auth UID of the verified Admin." },
+        "configVersion": { "type": "integer", "description": "Monotonically increasing configuration revision counter." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apkDownloadUrl", "versionCheckUrl", "updatedByEmail", "updatedByUid", "configVersion", "createdAt", "updatedAt"]
+    },
+    "UpdateConfigHistoryDoc": {
+      "title": "UpdateConfigHistoryDoc",
+      "description": "Append-only Admin audit trail recording every change to the global APK Download URL and Version Check URL.",
+      "type": "object",
+      "properties": {
+        "apkDownloadUrl": { "type": "string" },
+        "versionCheckUrl": { "type": "string" },
+        "previousApkDownloadUrl": { "type": "string" },
+        "previousVersionCheckUrl": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "configVersion": { "type": "integer" },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apkDownloadUrl", "versionCheckUrl", "previousApkDownloadUrl", "previousVersionCheckUrl", "adminEmail", "adminUid", "configVersion", "changedAt"]
+    },
+    "GlobalPaymentSettingsDoc": {
+      "title": "GlobalPaymentSettingsDoc",
+      "description": "Global Admin-managed PipraPay Auto/Manual deposit mode toggle and PipraPay HTTPS base URL (zero API secrets stored).",
+      "type": "object",
+      "properties": {
+        "autoDepositEnabled": { "type": "boolean", "description": "True to use PipraPay Instant Auto-Deposit, false for Manual Approval." },
+        "pipraPayBaseUrl": { "type": "string", "description": "HTTPS base URL of the self-hosted PipraPay panel (default: https://payment.jtblion.top)." },
+        "currency": { "type": "string", "description": "ISO currency code (default: BDT)." },
+        "updatedByEmail": { "type": "string", "description": "Email of the verified Admin who last updated payment mode." },
+        "updatedByUid": { "type": "string", "description": "Firebase Auth UID of the verified Admin." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoDepositEnabled", "pipraPayBaseUrl", "currency", "updatedByEmail", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "PipraPayDepositReceiptDoc": {
+      "title": "PipraPayDepositReceiptDoc",
+      "description": "Immutable create-once idempotency receipt keyed by PipraPay pp_id preventing duplicate wallet credits across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ppId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["CREDITED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ppId", "orderId", "amount", "paymentMethod", "transactionId", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/CloudBackupVault"
+      },
+      "description": "Per-user private cloud backup vault documents (e.g. 'latest')."
+    },
+    "/users/{userId}/wallet/{walletDocId}": {
+      "schema": {
+        "$ref": "#/entities/DualWalletSummary"
+      },
+      "description": "Per-user Dual Wallet & Armory cloud summary."
+    },
+    "/users/{userId}/wallet_ledger/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/WalletLedgerDoc"
+      },
+      "description": "Per-user real-time Tournament/Winning/Game Wallet transaction history."
+    },
+    "/wallet_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/WalletRequestDoc"
+      },
+      "description": "Manual bKash/Nagad/Rocket/Binance deposit & withdrawal requests reviewed by Admin."
+    },
+    "/multiplayer_rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/MultiplayerRoomDoc"
+      },
+      "description": "Real-time online multiplayer rooms supporting 6-digit Room Code invites and Quick Match."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": {
+        "$ref": "#/entities/BroadcastDoc"
+      },
+      "description": "Real-time Admin broadcast alerts synced to all signed-in FinPlay Pro clients."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": {
+        "$ref": "#/entities/TournamentDoc"
+      },
+      "description": "Centralized live Tournament Hub documents synced in real time across all players."
+    },
+    "/tournaments/{tournamentId}/entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/TournamentEntryDoc"
+      },
+      "description": "Real-time per-tournament joined players roster (deterministic entryId == userId)."
+    },
+    "/tournament_leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/TournamentLeaderboardEntry"
+      },
+      "description": "Real-time Top 10 Tournament Leaderboard ranked by matchPoints descending."
+    },
+    "/users/{userId}/profiles/{profileDocId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileDoc"
+      },
+      "description": "Per-user real-time synced profiles (profileDocId == 'p_{profileId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/notes/{noteDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileNoteDoc"
+      },
+      "description": "Profile-segregated real-time synced notes (noteDocId == 'n_{noteId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/task_lists/{listDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileTaskListDoc"
+      },
+      "description": "Profile-segregated real-time synced task lists (listDocId == 'l_{listId}')."
+    },
+    "/users/{userId}/profiles/{profileDocId}/task_items/{taskDocId}": {
+      "schema": {
+        "$ref": "#/entities/ProfileTaskItemDoc"
+      },
+      "description": "Profile-segregated real-time synced task items (taskDocId == 't_{taskId}')."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/GlobalUpdateConfigDoc"
+      },
+      "description": "Global Admin-managed app configuration (update_settings publicly readable on launch; strictly Admin-writable)."
+    },
+    "/app_config/{configId}/history/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/UpdateConfigHistoryDoc"
+      },
+      "description": "Immutable Admin-only audit history of global update URL changes."
+    },
+    "/users/{userId}/piprapay_deposits/{ppId}": {
+      "schema": {
+        "$ref": "#/entities/PipraPayDepositReceiptDoc"
+      },
+      "description": "Immutable create-once per-user PipraPay idempotency receipt keyed by pp_id."
+    }
+  }
+}
